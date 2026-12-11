@@ -323,7 +323,7 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F5FAF7] text-[#14231F] flex flex-col">
+    <div className="min-h-screen bg-[#F7F3EC] text-[#14120E] flex flex-col">
       {/* Sticky Top Header */}
       <header className="sticky top-0 z-40 rpm-glass-nav shadow-[0_2px_14px_rgba(23,61,53,0.04)]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
@@ -331,8 +331,8 @@ export default function App() {
             <button onClick={() => setPage('home')} className="cursor-pointer">
               <RpmLogo variant="light" subtitle="SERVICES MARKETPLACE" size="sm" />
             </button>
-            <div className="hidden md:flex items-center gap-1.5 rounded-full border border-[#BFEFDB] bg-[#ECFBF4] px-3 py-1 text-xs font-semibold text-[#173D35]">
-              <MapPin className="h-3.5 w-3.5 text-[#00C99A]" />
+            <div className="hidden md:flex items-center gap-1.5 rounded-full border border-[#DDCDAF] bg-[#F5EEE2] px-3 py-1 text-xs font-semibold text-[#14120E]">
+              <MapPin className="h-3.5 w-3.5 text-[#BA9F71]" />
               <select value={selectedLocality} onChange={(e) => setSelectedLocality(e.target.value)} className="bg-transparent font-bold focus:outline-none">
                 {(cities.length ? cities : [{ locality: 'Adyar', city: 'Chennai' }]).map((c) => (
                   <option key={c.locality} value={c.locality}>{c.locality}, {c.city}</option>
@@ -347,7 +347,7 @@ export default function App() {
                 key={n.key}
                 onClick={() => setPage(n.key)}
                 className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
-                  page === n.key ? 'bg-[#173D35] text-white' : 'text-slate-600 hover:bg-[#ECFBF4] hover:text-[#173D35]'
+                  page === n.key ? 'bg-[#14120E] text-white' : 'text-slate-600 hover:bg-[#F5EEE2] hover:text-[#14120E]'
                 }`}
               >
                 {n.label}
@@ -356,20 +356,20 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2">
-            <button onClick={() => setPage('notifications')} className="relative rounded-xl border border-[#BFEFDB] bg-[#ECFBF4] p-2 text-[#173D35] cursor-pointer" title="Notifications">
+            <button onClick={() => setPage('notifications')} className="relative rounded-xl border border-[#DDCDAF] bg-[#F5EEE2] p-2 text-[#14120E] cursor-pointer" title="Notifications">
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#00C99A] text-[10px] font-extrabold text-[#173D35]">
+                <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#BA9F71] text-[10px] font-extrabold text-[#14120E]">
                   {unreadCount}
                 </span>
               )}
             </button>
             {user ? (
-              <button onClick={() => setPage('account')} className="inline-flex items-center gap-1.5 rounded-xl bg-[#173D35] px-3 py-2 text-xs font-bold text-white cursor-pointer">
-                <User className="h-3.5 w-3.5 text-[#00C99A]" /> {user.name.split(' ')[0]}
+              <button onClick={() => setPage('account')} className="inline-flex items-center gap-1.5 rounded-xl bg-[#14120E] px-3 py-2 text-xs font-bold text-white cursor-pointer">
+                <User className="h-3.5 w-3.5 text-[#BA9F71]" /> {user.name.split(' ')[0]}
               </button>
             ) : (
-              <button onClick={() => setAuthOpen(true)} className="rounded-xl bg-[#00C99A] px-3.5 py-2 text-xs font-extrabold text-[#173D35] hover:bg-[#00b48a] cursor-pointer">
+              <button onClick={() => setAuthOpen(true)} className="rounded-xl bg-[#BA9F71] px-3.5 py-2 text-xs font-extrabold text-[#14120E] hover:bg-[#80632F] cursor-pointer">
                 Login / Sign Up
               </button>
             )}
@@ -377,9 +377,9 @@ export default function App() {
         </div>
 
         {/* Mobile Nav Strip */}
-        <div className="flex lg:hidden overflow-x-auto gap-1.5 border-t border-[#E6EFEB] px-4 py-2 bg-white">
+        <div className="flex lg:hidden overflow-x-auto gap-1.5 border-t border-[#E9E0D0] px-4 py-2 bg-white">
           {navItems.map((n) => (
-            <button key={n.key} onClick={() => setPage(n.key)} className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold ${page === n.key ? 'bg-[#173D35] text-white' : 'bg-[#F5FAF7] text-slate-600'}`}>
+            <button key={n.key} onClick={() => setPage(n.key)} className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold ${page === n.key ? 'bg-[#14120E] text-white' : 'bg-[#F7F3EC] text-slate-600'}`}>
               {n.label}
             </button>
           ))}
@@ -398,7 +398,7 @@ export default function App() {
         )}
 
         {toast && (
-          <div className="fixed bottom-5 right-5 z-50 rounded-xl border border-[#00C99A] bg-[#173D35] px-4 py-3 text-xs font-bold text-white shadow-xl">
+          <div className="fixed bottom-5 right-5 z-50 rounded-xl border border-[#BA9F71] bg-[#14120E] px-4 py-3 text-xs font-bold text-white shadow-xl">
             {toast}
           </div>
         )}
@@ -415,16 +415,16 @@ export default function App() {
         {page === 'home' && (
           <div className="rpm-enter space-y-8">
             {/* Hero Banner */}
-            <section className="rpm-hero-surface rounded-3xl p-6 sm:p-10 text-white shadow-[0_20px_50px_rgba(23,61,53,0.22)] border border-[#00C99A]/25 relative overflow-hidden">
+            <section className="rpm-hero-surface rounded-3xl p-6 sm:p-10 text-white shadow-[0_20px_50px_rgba(23,61,53,0.22)] border border-[#BA9F71]/25 relative overflow-hidden">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
                 <div className="lg:col-span-7 space-y-4">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#00C99A]/20 px-3 py-1 text-xs font-bold text-[#DDF8EC]">
-                    <Sparkles className="h-3.5 w-3.5 text-[#00C99A]" /> ✨ Connecting people with verified expertise in {selectedLocality}, Chennai
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#BA9F71]/20 px-3 py-1 text-xs font-bold text-[#E6D9BF]">
+                    <Sparkles className="h-3.5 w-3.5 text-[#BA9F71]" /> ✨ Connecting people with verified expertise in {selectedLocality}, Chennai
                   </span>
                   <h1 className="font-display text-3xl sm:text-4xl font-extrabold leading-tight">
                     Discover, Compare &amp; Book Verified Experts Online or In-Person
                   </h1>
-                  <p className="text-sm text-[#DDF8EC]/85">
+                  <p className="text-sm text-[#E6D9BF]/85">
                     Synchronized live with the RPM Customer App, Expertise App, and Admin Panel. Book scheduled sessions, instant requests, or custom quotations.
                   </p>
                   <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
@@ -435,10 +435,10 @@ export default function App() {
                         onChange={(e) => setSearchQuery(e.target.value)}
                         onKeyDown={(e) => e.key === 'Enter' && setPage('explore')}
                         placeholder="Search expertise, services, or verified experts..."
-                        className="w-full rounded-xl bg-white py-2.5 pl-10 pr-4 text-sm text-[#14231F] focus:outline-none"
+                        className="w-full rounded-xl bg-white py-2.5 pl-10 pr-4 text-sm text-[#14120E] focus:outline-none"
                       />
                     </div>
-                    <button onClick={() => setPage('explore')} className="rounded-xl bg-[#00C99A] px-6 py-2.5 text-sm font-extrabold text-[#173D35] hover:bg-[#00b48a] cursor-pointer">
+                    <button onClick={() => setPage('explore')} className="rounded-xl bg-[#BA9F71] px-6 py-2.5 text-sm font-extrabold text-[#14120E] hover:bg-[#80632F] cursor-pointer">
                       🚀 Explore Services
                     </button>
                   </div>
@@ -453,7 +453,7 @@ export default function App() {
                       <button
                         key={chip.label}
                         onClick={() => { setCatFilter(chip.cat); setPage('explore'); }}
-                        className="group inline-flex items-center gap-1.5 rounded-full border border-[#00C99A]/35 bg-white/10 px-3 py-1 text-xs font-bold text-[#DDF8EC] hover:bg-[#00C99A] hover:text-[#173D35] cursor-pointer"
+                        className="group inline-flex items-center gap-1.5 rounded-full border border-[#BA9F71]/35 bg-white/10 px-3 py-1 text-xs font-bold text-[#E6D9BF] hover:bg-[#BA9F71] hover:text-[#14120E] cursor-pointer"
                       >
                         <span className="rpm-emoji-pop">{chip.emoji}</span> {chip.label}
                       </button>
@@ -461,15 +461,15 @@ export default function App() {
                   </div>
                 </div>
                 <div className="lg:col-span-5">
-                  <div className="relative rounded-2xl overflow-hidden border border-[#00C99A]/30 shadow-2xl">
+                  <div className="relative rounded-2xl overflow-hidden border border-[#BA9F71]/30 shadow-2xl">
                     <img
                       src="/images/rpm-hero-experts.jpg"
                       alt="RPM Verified Experts Consultation"
                       className="w-full h-56 sm:h-64 object-cover"
                     />
-                    <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between rounded-xl bg-[#173D35]/90 backdrop-blur px-3.5 py-2 text-[11px] font-bold text-[#DDF8EC] border border-[#00C99A]/40">
+                    <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between rounded-xl bg-[#14120E]/90 backdrop-blur px-3.5 py-2 text-[11px] font-bold text-[#E6D9BF] border border-[#BA9F71]/40">
                       <span>🛡️ 100% Credential Verified</span>
-                      <span className="text-[#00C99A]">⭐ 4.9 Avg Rating</span>
+                      <span className="text-[#BA9F71]">⭐ 4.9 Avg Rating</span>
                     </div>
                   </div>
                 </div>
@@ -478,7 +478,7 @@ export default function App() {
 
             {/* Mode of Consultation */}
             <section className="space-y-3">
-              <h2 className="font-display text-lg font-extrabold text-[#173D35]">Mode of Consultation</h2>
+              <h2 className="font-display text-lg font-extrabold text-[#14120E]">Mode of Consultation</h2>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {[
                   { mode: 'Online', title: '🎥 Online Consultation', desc: 'Secure video or audio session from anywhere.' },
@@ -490,7 +490,7 @@ export default function App() {
                     onClick={() => { setDeliveryFilter(m.mode); setPage('explore'); }}
                     className="rpm-card rpm-card-hover p-4 text-left cursor-pointer"
                   >
-                    <div className="font-display text-sm font-bold text-[#173D35]">{m.title}</div>
+                    <div className="font-display text-sm font-bold text-[#14120E]">{m.title}</div>
                     <p className="mt-1 text-xs text-slate-500">{m.desc}</p>
                   </button>
                 ))}
@@ -500,8 +500,8 @@ export default function App() {
             {/* Dynamic Areas of Expertise */}
             <section className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-lg font-extrabold text-[#173D35]">Areas of Expertise</h2>
-                <button onClick={() => setPage('explore')} className="text-xs font-bold text-[#0A8F6F] cursor-pointer">View All →</button>
+                <h2 className="font-display text-lg font-extrabold text-[#14120E]">Areas of Expertise</h2>
+                <button onClick={() => setPage('explore')} className="text-xs font-bold text-[#80632F] cursor-pointer">View All →</button>
               </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                 {expertiseList.map((ea) => (
@@ -510,8 +510,8 @@ export default function App() {
                     onClick={() => { setExpFilter(ea.name); setPage('explore'); }}
                     className="rpm-card rpm-card-hover p-4 text-left cursor-pointer"
                   >
-                    <span className="inline-block rounded-full bg-[#DDF8EC] px-2.5 py-0.5 text-[10px] font-extrabold text-[#173D35]">{ea.categoryName}</span>
-                    <div className="mt-2 font-display text-sm font-bold text-[#173D35]">{ea.name}</div>
+                    <span className="inline-block rounded-full bg-[#E6D9BF] px-2.5 py-0.5 text-[10px] font-extrabold text-[#14120E]">{ea.categoryName}</span>
+                    <div className="mt-2 font-display text-sm font-bold text-[#14120E]">{ea.name}</div>
                     <p className="mt-1 text-[11px] text-slate-500 line-clamp-2">{ea.description}</p>
                   </button>
                 ))}
@@ -521,8 +521,8 @@ export default function App() {
             {/* Featured Verified Experts */}
             <section className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-lg font-extrabold text-[#173D35]">Recommended Verified Experts</h2>
-                <button onClick={() => setPage('compare')} className="text-xs font-bold text-[#0A8F6F] cursor-pointer">⚖️ Compare ({compareIds.length}/4)</button>
+                <h2 className="font-display text-lg font-extrabold text-[#14120E]">Recommended Verified Experts</h2>
+                <button onClick={() => setPage('compare')} className="text-xs font-bold text-[#80632F] cursor-pointer">⚖️ Compare ({compareIds.length}/4)</button>
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {experts.map((exp) => {
@@ -532,17 +532,17 @@ export default function App() {
                     <div key={exp.id} className="rpm-card rpm-card-hover p-4 flex flex-col justify-between gap-3">
                       <div className="flex items-start gap-3">
                         {hasPhoto ? (
-                          <img src={exp.profilePhotoUrl} alt={exp.name} className="h-12 w-12 rounded-xl border-2 border-[#00C99A] object-cover" />
+                          <img src={exp.profilePhotoUrl} alt={exp.name} className="h-12 w-12 rounded-xl border-2 border-[#BA9F71] object-cover" />
                         ) : (
-                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#173D35] font-display text-sm font-extrabold text-[#00C99A]">
+                          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#14120E] font-display text-sm font-extrabold text-[#BA9F71]">
                             {exp.initials || exp.name.slice(0, 2).toUpperCase()}
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1 font-bold text-sm text-[#173D35] truncate">
-                            {exp.name} <BadgeCheck className="h-4 w-4 shrink-0 text-[#00C99A]" />
+                          <div className="flex items-center gap-1 font-bold text-sm text-[#14120E] truncate">
+                            {exp.name} <BadgeCheck className="h-4 w-4 shrink-0 text-[#BA9F71]" />
                           </div>
-                          <div className="text-xs font-semibold text-[#0A8F6F] truncate">{exp.title}</div>
+                          <div className="text-xs font-semibold text-[#80632F] truncate">{exp.title}</div>
                           <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
                             <span className="font-bold text-amber-600">★ {exp.rating} ({exp.reviewsCount})</span>
                             <span>• {exp.experienceYears} yrs</span>
@@ -550,10 +550,10 @@ export default function App() {
                         </div>
                       </div>
                       <div className="flex gap-2">
-                        <button onClick={() => setSelectedExpert(exp)} className="flex-1 rounded-xl border border-[#BFEFDB] py-2 text-xs font-bold text-[#173D35] hover:bg-[#ECFBF4] cursor-pointer">
+                        <button onClick={() => setSelectedExpert(exp)} className="flex-1 rounded-xl border border-[#DDCDAF] py-2 text-xs font-bold text-[#14120E] hover:bg-[#F5EEE2] cursor-pointer">
                           View Profile
                         </button>
-                        <button onClick={() => toggleCompare(exp.id)} className={`rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ${isComp ? 'bg-[#173D35] text-[#00C99A]' : 'border border-[#BFEFDB] bg-[#ECFBF4] text-[#173D35]'}`}>
+                        <button onClick={() => toggleCompare(exp.id)} className={`rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ${isComp ? 'bg-[#14120E] text-[#BA9F71]' : 'border border-[#DDCDAF] bg-[#F5EEE2] text-[#14120E]'}`}>
                           {isComp ? '✓ Comparing' : '+ Compare'}
                         </button>
                       </div>
@@ -566,24 +566,24 @@ export default function App() {
             {/* Popular Services */}
             <section className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-lg font-extrabold text-[#173D35]">Popular Published Services</h2>
-                <button onClick={() => setPage('request')} className="text-xs font-bold text-[#0A8F6F] cursor-pointer">Need another service? Request →</button>
+                <h2 className="font-display text-lg font-extrabold text-[#14120E]">Popular Published Services</h2>
+                <button onClick={() => setPage('request')} className="text-xs font-bold text-[#80632F] cursor-pointer">Need another service? Request →</button>
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {services.map((srv) => (
                   <div key={srv.id} className="rpm-card rpm-card-hover p-4 flex flex-col justify-between gap-3">
                     <div>
                       <div className="flex items-center justify-between">
-                        <span className="rounded-full bg-[#DDF8EC] px-2.5 py-0.5 text-[10px] font-extrabold text-[#173D35]">{srv.category} • {srv.pricingModel}</span>
-                        <span className="font-display text-base font-extrabold text-[#173D35]">₹{srv.customerPrice || srv.providerPrice}</span>
+                        <span className="rounded-full bg-[#E6D9BF] px-2.5 py-0.5 text-[10px] font-extrabold text-[#14120E]">{srv.category} • {srv.pricingModel}</span>
+                        <span className="font-display text-base font-extrabold text-[#14120E]">₹{srv.customerPrice || srv.providerPrice}</span>
                       </div>
-                      <h3 className="mt-2 font-display text-sm font-bold text-[#173D35]">{srv.name}</h3>
+                      <h3 className="mt-2 font-display text-sm font-bold text-[#14120E]">{srv.name}</h3>
                       <p className="mt-1 text-xs text-slate-500 line-clamp-2">{srv.description}</p>
-                      <div className="mt-2 text-[11px] font-semibold text-[#0A8F6F]">{srv.providerName} • {srv.durationMins} mins • {(srv.deliveryModes || []).join(' / ')}</div>
+                      <div className="mt-2 text-[11px] font-semibold text-[#80632F]">{srv.providerName} • {srv.durationMins} mins • {(srv.deliveryModes || []).join(' / ')}</div>
                     </div>
                     <div className="flex gap-2">
-                      <button onClick={() => setSelectedServiceDetail(srv)} className="flex-1 rounded-xl border border-[#BFEFDB] py-2 text-xs font-bold text-[#173D35] cursor-pointer">Details</button>
-                      <button onClick={() => setCheckoutService(srv)} className="flex-1 rounded-xl bg-[#00C99A] py-2 text-xs font-extrabold text-[#173D35] cursor-pointer">Book Now</button>
+                      <button onClick={() => setSelectedServiceDetail(srv)} className="flex-1 rounded-xl border border-[#DDCDAF] py-2 text-xs font-bold text-[#14120E] cursor-pointer">Details</button>
+                      <button onClick={() => setCheckoutService(srv)} className="flex-1 rounded-xl bg-[#BA9F71] py-2 text-xs font-extrabold text-[#14120E] cursor-pointer">Book Now</button>
                     </div>
                   </div>
                 ))}
@@ -597,22 +597,22 @@ export default function App() {
           <div className="rpm-enter space-y-5">
             <div className="rpm-card p-4 space-y-3">
               <div className="grid grid-cols-1 gap-2.5 md:grid-cols-6">
-                <input value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setExplorePage(1); }} placeholder="Search service, expertise, or expert..." className="md:col-span-2 rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3.5 py-2 text-xs" />
-                <select value={catFilter} onChange={(e) => { setCatFilter(e.target.value); setExplorePage(1); }} className="rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2 text-xs">
+                <input value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setExplorePage(1); }} placeholder="Search service, expertise, or expert..." className="md:col-span-2 rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3.5 py-2 text-xs" />
+                <select value={catFilter} onChange={(e) => { setCatFilter(e.target.value); setExplorePage(1); }} className="rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2 text-xs">
                   <option value="All">All Categories</option>
                   {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
                 </select>
-                <select value={expFilter} onChange={(e) => { setExpFilter(e.target.value); setExplorePage(1); }} className="rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2 text-xs">
+                <select value={expFilter} onChange={(e) => { setExpFilter(e.target.value); setExplorePage(1); }} className="rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2 text-xs">
                   <option value="All">All Expertise</option>
                   {expertiseList.map((ea) => <option key={ea.id} value={ea.name}>{ea.name}</option>)}
                 </select>
-                <select value={deliveryFilter} onChange={(e) => { setDeliveryFilter(e.target.value); setExplorePage(1); }} className="rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2 text-xs">
+                <select value={deliveryFilter} onChange={(e) => { setDeliveryFilter(e.target.value); setExplorePage(1); }} className="rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2 text-xs">
                   <option value="All">All Delivery Modes</option>
                   <option value="Online">Online</option>
                   <option value="At Provider Location">At Provider Location</option>
                   <option value="At Customer Location">At Customer Location</option>
                 </select>
-                <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2 text-xs">
+                <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2 text-xs">
                   <option value="relevance">Sort: Relevance</option>
                   <option value="rating">Sort: Highest Rated</option>
                   <option value="price-asc">Sort: Price Low → High</option>
@@ -622,17 +622,17 @@ export default function App() {
               <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-4">
                   <label className="flex items-center gap-2">Max Price: <strong>₹{maxPrice}</strong>
-                    <input type="range" min={500} max={10000} step={250} value={maxPrice} onChange={(e) => setMaxPrice(Number(e.target.value))} className="accent-[#00C99A]" />
+                    <input type="range" min={500} max={10000} step={250} value={maxPrice} onChange={(e) => setMaxPrice(Number(e.target.value))} className="accent-[#BA9F71]" />
                   </label>
                   <label className="flex items-center gap-2">Min Rating:
-                    <select value={minRating} onChange={(e) => setMinRating(Number(e.target.value))} className="rounded-lg border border-[#E6EFEB] px-2 py-1">
+                    <select value={minRating} onChange={(e) => setMinRating(Number(e.target.value))} className="rounded-lg border border-[#E9E0D0] px-2 py-1">
                       <option value={0}>Any</option>
                       <option value={4}>4.0+ ★</option>
                       <option value={4.5}>4.5+ ★</option>
                     </select>
                   </label>
                 </div>
-                <button onClick={() => { setSearchQuery(''); setCatFilter('All'); setExpFilter('All'); setDeliveryFilter('All'); setMinRating(0); setMaxPrice(10000); }} className="font-bold text-[#0A8F6F] cursor-pointer">
+                <button onClick={() => { setSearchQuery(''); setCatFilter('All'); setExpFilter('All'); setDeliveryFilter('All'); setMinRating(0); setMaxPrice(10000); }} className="font-bold text-[#80632F] cursor-pointer">
                   Reset Filters
                 </button>
               </div>
@@ -644,9 +644,9 @@ export default function App() {
               </div>
             ) : pagedServices.length === 0 ? (
               <div className="rpm-card p-8 text-center space-y-2">
-                <div className="font-display text-base font-bold text-[#173D35]">No matching services found</div>
+                <div className="font-display text-base font-bold text-[#14120E]">No matching services found</div>
                 <p className="text-xs text-slate-500">Can't find the expertise you need? Submit a custom Service Request for our team.</p>
-                <button onClick={() => setPage('request')} className="rounded-xl bg-[#00C99A] px-4 py-2 text-xs font-extrabold text-[#173D35] cursor-pointer">Request Unlisted Service</button>
+                <button onClick={() => setPage('request')} className="rounded-xl bg-[#BA9F71] px-4 py-2 text-xs font-extrabold text-[#14120E] cursor-pointer">Request Unlisted Service</button>
               </div>
             ) : (
               <>
@@ -655,21 +655,21 @@ export default function App() {
                     <div key={srv.id} className="rpm-card rpm-card-hover p-4 flex flex-col justify-between gap-3">
                       <div>
                         <div className="flex items-center justify-between">
-                          <span className="rounded-full bg-[#DDF8EC] px-2.5 py-0.5 text-[10px] font-extrabold text-[#173D35]">{srv.category}</span>
-                          <span className="font-display text-base font-extrabold text-[#173D35]">₹{srv.customerPrice || srv.providerPrice}</span>
+                          <span className="rounded-full bg-[#E6D9BF] px-2.5 py-0.5 text-[10px] font-extrabold text-[#14120E]">{srv.category}</span>
+                          <span className="font-display text-base font-extrabold text-[#14120E]">₹{srv.customerPrice || srv.providerPrice}</span>
                         </div>
-                        <h3 className="mt-2 font-display text-sm font-bold text-[#173D35]">{srv.name}</h3>
+                        <h3 className="mt-2 font-display text-sm font-bold text-[#14120E]">{srv.name}</h3>
                         <p className="mt-1 text-xs text-slate-500">{srv.description}</p>
-                        <div className="mt-2 text-[11px] font-semibold text-[#0A8F6F]">{srv.providerName} • {(srv.deliveryModes || []).join(' / ')}</div>
+                        <div className="mt-2 text-[11px] font-semibold text-[#80632F]">{srv.providerName} • {(srv.deliveryModes || []).join(' / ')}</div>
                       </div>
                       <div className="flex gap-2">
-                        <button onClick={() => toggleCompare(srv.providerId)} className="rounded-xl border border-[#BFEFDB] px-2.5 py-2 text-[11px] font-bold text-[#173D35] cursor-pointer">
+                        <button onClick={() => toggleCompare(srv.providerId)} className="rounded-xl border border-[#DDCDAF] px-2.5 py-2 text-[11px] font-bold text-[#14120E] cursor-pointer">
                           {compareIds.includes(srv.providerId) ? '✓' : '+ Compare'}
                         </button>
-                        <button onClick={() => toggleSaveService(srv.id)} className="rounded-xl border border-[#BFEFDB] px-2.5 py-2 text-[11px] font-bold text-[#173D35] cursor-pointer">
+                        <button onClick={() => toggleSaveService(srv.id)} className="rounded-xl border border-[#DDCDAF] px-2.5 py-2 text-[11px] font-bold text-[#14120E] cursor-pointer">
                           {savedServices.includes(srv.id) ? 'Saved' : 'Save'}
                         </button>
-                        <button onClick={() => setCheckoutService(srv)} className="flex-1 rounded-xl bg-[#00C99A] py-2 text-xs font-extrabold text-[#173D35] cursor-pointer">Book Now</button>
+                        <button onClick={() => setCheckoutService(srv)} className="flex-1 rounded-xl bg-[#BA9F71] py-2 text-xs font-extrabold text-[#14120E] cursor-pointer">Book Now</button>
                       </div>
                     </div>
                   ))}
@@ -677,7 +677,7 @@ export default function App() {
                 {totalPages > 1 && (
                   <div className="flex justify-center gap-2 pt-2">
                     {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => (
-                      <button key={n} onClick={() => setExplorePage(n)} className={`h-8 w-8 rounded-lg text-xs font-bold cursor-pointer ${explorePage === n ? 'bg-[#173D35] text-white' : 'border border-[#BFEFDB] bg-white'}`}>{n}</button>
+                      <button key={n} onClick={() => setExplorePage(n)} className={`h-8 w-8 rounded-lg text-xs font-bold cursor-pointer ${explorePage === n ? 'bg-[#14120E] text-white' : 'border border-[#DDCDAF] bg-white'}`}>{n}</button>
                     ))}
                   </div>
                 )}
@@ -691,7 +691,7 @@ export default function App() {
           <div className="rpm-enter space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h1 className="font-display text-xl font-extrabold text-[#173D35]">⚖️ Compare Verified Experts ({compareData.length}/4)</h1>
+                <h1 className="font-display text-xl font-extrabold text-[#14120E]">⚖️ Compare Verified Experts ({compareData.length}/4)</h1>
                 <p className="text-xs text-slate-500">Live side-by-side comparison retrieved from the shared RPM backend</p>
               </div>
               {compareIds.length > 0 && (
@@ -701,29 +701,29 @@ export default function App() {
 
             {compareData.length === 0 ? (
               <div className="rpm-card p-10 text-center space-y-3">
-                <Scale className="mx-auto h-10 w-10 text-[#00C99A]" />
-                <h2 className="font-display text-base font-bold text-[#173D35]">No Experts Selected for Comparison</h2>
+                <Scale className="mx-auto h-10 w-10 text-[#BA9F71]" />
+                <h2 className="font-display text-base font-bold text-[#14120E]">No Experts Selected for Comparison</h2>
                 <p className="text-xs text-slate-500">Click "+ Compare" on up to 4 experts from Home or Explore to compare qualifications, ratings, pricing, delivery modes, and next available slots.</p>
-                <button onClick={() => setPage('home')} className="rounded-xl bg-[#00C99A] px-5 py-2 text-xs font-extrabold text-[#173D35] cursor-pointer">Browse Experts</button>
+                <button onClick={() => setPage('home')} className="rounded-xl bg-[#BA9F71] px-5 py-2 text-xs font-extrabold text-[#14120E] cursor-pointer">Browse Experts</button>
               </div>
             ) : (
               <div className="rpm-card overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-[#E6EFEB] bg-[#ECFBF4]">
-                      <th className="p-3 font-bold text-[#173D35] w-44">Attribute</th>
+                    <tr className="border-b border-[#E9E0D0] bg-[#F5EEE2]">
+                      <th className="p-3 font-bold text-[#14120E] w-44">Attribute</th>
                       {compareData.map((e) => (
                         <th key={e.id} className="p-3 min-w-52">
                           <div className="flex items-center justify-between">
-                            <span className="font-display text-sm font-extrabold text-[#173D35]">{e.name}</span>
+                            <span className="font-display text-sm font-extrabold text-[#14120E]">{e.name}</span>
                             <button onClick={() => toggleCompare(e.id)} className="text-rose-600 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
                           </div>
-                          <div className="text-[11px] font-medium text-[#0A8F6F]">{e.title}</div>
+                          <div className="text-[11px] font-medium text-[#80632F]">{e.title}</div>
                         </th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E6EFEB]">
+                  <tbody className="divide-y divide-[#E9E0D0]">
                     {[
                       ['Expertise', (e) => `${e.category} • ${e.expertiseArea}`],
                       ['Verification', (e) => (e.verified ? '✓ Admin Verified' : 'Pending')],
@@ -737,17 +737,17 @@ export default function App() {
                       ['Booking Policy', (e) => e.bookingPolicy],
                     ].map(([label, fn]) => (
                       <tr key={label}>
-                        <td className="p-3 font-bold text-[#173D35] bg-[#F5FAF7]">{label}</td>
+                        <td className="p-3 font-bold text-[#14120E] bg-[#F7F3EC]">{label}</td>
                         {compareData.map((e) => <td key={e.id} className="p-3 text-slate-700">{fn(e)}</td>)}
                       </tr>
                     ))}
                     <tr>
-                      <td className="p-3 font-bold text-[#173D35] bg-[#F5FAF7]">Actions</td>
+                      <td className="p-3 font-bold text-[#14120E] bg-[#F7F3EC]">Actions</td>
                       {compareData.map((e) => (
                         <td key={e.id} className="p-3">
                           <div className="flex gap-2">
-                            <button onClick={() => setSelectedExpert(experts.find((x) => x.id === e.id) || e)} className="rounded-lg border border-[#BFEFDB] px-2.5 py-1.5 font-bold text-[#173D35] cursor-pointer">Profile</button>
-                            <button onClick={() => { const s = services.find((x) => x.providerId === e.id); if (s) setCheckoutService(s); }} className="rounded-lg bg-[#00C99A] px-3 py-1.5 font-extrabold text-[#173D35] cursor-pointer">Book Now</button>
+                            <button onClick={() => setSelectedExpert(experts.find((x) => x.id === e.id) || e)} className="rounded-lg border border-[#DDCDAF] px-2.5 py-1.5 font-bold text-[#14120E] cursor-pointer">Profile</button>
+                            <button onClick={() => { const s = services.find((x) => x.providerId === e.id); if (s) setCheckoutService(s); }} className="rounded-lg bg-[#BA9F71] px-3 py-1.5 font-extrabold text-[#14120E] cursor-pointer">Book Now</button>
                           </div>
                         </td>
                       ))}
@@ -762,10 +762,10 @@ export default function App() {
         {/* G. MY BOOKINGS & H. EASY RESCHEDULING */}
         {page === 'bookings' && (
           <div className="rpm-enter space-y-4">
-            <h1 className="font-display text-xl font-extrabold text-[#173D35]">My Bookings</h1>
+            <h1 className="font-display text-xl font-extrabold text-[#14120E]">My Bookings</h1>
             <div className="flex flex-wrap gap-2">
               {['All', 'Pending', 'Confirmed', 'In Progress', 'Completed', 'Rescheduled', 'Cancelled'].map((tab) => (
-                <button key={tab} onClick={() => setBookingTab(tab)} className={`rounded-full px-3.5 py-1.5 text-xs font-bold cursor-pointer ${bookingTab === tab ? 'bg-[#173D35] text-white' : 'border border-[#BFEFDB] bg-white text-[#173D35]'}`}>
+                <button key={tab} onClick={() => setBookingTab(tab)} className={`rounded-full px-3.5 py-1.5 text-xs font-bold cursor-pointer ${bookingTab === tab ? 'bg-[#14120E] text-white' : 'border border-[#DDCDAF] bg-white text-[#14120E]'}`}>
                   {tab}
                 </button>
               ))}
@@ -781,17 +781,17 @@ export default function App() {
                   <div key={b.id} className="rpm-card p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between text-xs">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-extrabold text-[#0A8F6F]">{b.bookingId}</span>
-                        <span className="rounded-full bg-[#DDF8EC] px-2.5 py-0.5 font-bold text-[#173D35]">{b.bookingStatus}</span>
+                        <span className="font-mono font-extrabold text-[#80632F]">{b.bookingId}</span>
+                        <span className="rounded-full bg-[#E6D9BF] px-2.5 py-0.5 font-bold text-[#14120E]">{b.bookingStatus}</span>
                         <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-600">Payment: {b.paymentStatus}</span>
                       </div>
-                      <div className="font-display text-sm font-bold text-[#173D35]">{b.serviceName}</div>
+                      <div className="font-display text-sm font-bold text-[#14120E]">{b.serviceName}</div>
                       <div className="text-slate-600">{b.providerName} • {b.date} at {b.time} • {b.deliveryMode} • ₹{b.totalAmount}</div>
-                      {b.originalDate && <div className="text-[11px] font-semibold text-[#0A8F6F]">Original slot: {b.originalDate} at {b.originalTime}</div>}
+                      {b.originalDate && <div className="text-[11px] font-semibold text-[#80632F]">Original slot: {b.originalDate} at {b.originalTime}</div>}
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {['Confirmed', 'Requested', 'Awaiting Provider Response', 'Rescheduled'].includes(b.bookingStatus) && (
-                        <button onClick={() => setRescheduleBooking(b)} className="rounded-xl bg-[#DDF8EC] border border-[#BFEFDB] px-3 py-2 font-bold text-[#173D35] cursor-pointer">
+                        <button onClick={() => setRescheduleBooking(b)} className="rounded-xl bg-[#E6D9BF] border border-[#DDCDAF] px-3 py-2 font-bold text-[#14120E] cursor-pointer">
                           Reschedule
                         </button>
                       )}
@@ -801,7 +801,7 @@ export default function App() {
                         </button>
                       )}
                       {b.bookingStatus === 'Completed' && (
-                        <button onClick={() => setReviewBooking(b)} className="rounded-xl bg-[#00C99A] px-3 py-2 font-extrabold text-[#173D35] cursor-pointer">
+                        <button onClick={() => setReviewBooking(b)} className="rounded-xl bg-[#BA9F71] px-3 py-2 font-extrabold text-[#14120E] cursor-pointer">
                           Write Review
                         </button>
                       )}
@@ -816,15 +816,15 @@ export default function App() {
         {page === 'saved' && (
           <div className="rpm-enter grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="space-y-3">
-              <h2 className="font-display text-lg font-extrabold text-[#173D35]">Saved Experts ({savedExperts.length})</h2>
+              <h2 className="font-display text-lg font-extrabold text-[#14120E]">Saved Experts ({savedExperts.length})</h2>
               {experts.filter((e) => savedExperts.includes(e.id)).length === 0 ? (
                 <div className="rpm-card p-6 text-xs text-slate-500">No saved experts yet.</div>
               ) : (
                 experts.filter((e) => savedExperts.includes(e.id)).map((e) => (
                   <div key={e.id} className="rpm-card p-4 flex items-center justify-between text-xs">
-                    <div><div className="font-bold text-[#173D35]">{e.name}</div><div className="text-slate-500">{e.title}</div></div>
+                    <div><div className="font-bold text-[#14120E]">{e.name}</div><div className="text-slate-500">{e.title}</div></div>
                     <div className="flex gap-2">
-                      <button onClick={() => setSelectedExpert(e)} className="rounded-lg bg-[#00C99A] px-3 py-1.5 font-extrabold text-[#173D35] cursor-pointer">Profile</button>
+                      <button onClick={() => setSelectedExpert(e)} className="rounded-lg bg-[#BA9F71] px-3 py-1.5 font-extrabold text-[#14120E] cursor-pointer">Profile</button>
                       <button onClick={() => toggleSaveExpert(e.id)} className="rounded-lg border border-rose-200 px-2.5 py-1.5 font-bold text-rose-700 cursor-pointer">Remove</button>
                     </div>
                   </div>
@@ -832,15 +832,15 @@ export default function App() {
               )}
             </div>
             <div className="space-y-3">
-              <h2 className="font-display text-lg font-extrabold text-[#173D35]">Saved Services ({savedServices.length})</h2>
+              <h2 className="font-display text-lg font-extrabold text-[#14120E]">Saved Services ({savedServices.length})</h2>
               {services.filter((s) => savedServices.includes(s.id)).length === 0 ? (
                 <div className="rpm-card p-6 text-xs text-slate-500">No saved services yet.</div>
               ) : (
                 services.filter((s) => savedServices.includes(s.id)).map((s) => (
                   <div key={s.id} className="rpm-card p-4 flex items-center justify-between text-xs">
-                    <div><div className="font-bold text-[#173D35]">{s.name}</div><div className="text-slate-500">{s.providerName} • ₹{s.customerPrice || s.providerPrice}</div></div>
+                    <div><div className="font-bold text-[#14120E]">{s.name}</div><div className="text-slate-500">{s.providerName} • ₹{s.customerPrice || s.providerPrice}</div></div>
                     <div className="flex gap-2">
-                      <button onClick={() => setCheckoutService(s)} className="rounded-lg bg-[#00C99A] px-3 py-1.5 font-extrabold text-[#173D35] cursor-pointer">Book Now</button>
+                      <button onClick={() => setCheckoutService(s)} className="rounded-lg bg-[#BA9F71] px-3 py-1.5 font-extrabold text-[#14120E] cursor-pointer">Book Now</button>
                       <button onClick={() => toggleSaveService(s.id)} className="rounded-lg border border-rose-200 px-2.5 py-1.5 font-bold text-rose-700 cursor-pointer">Remove</button>
                     </div>
                   </div>
@@ -853,15 +853,15 @@ export default function App() {
         {/* J. NOTIFICATIONS */}
         {page === 'notifications' && (
           <div className="rpm-enter space-y-4">
-            <h1 className="font-display text-xl font-extrabold text-[#173D35]">Notifications ({unreadCount} Unread)</h1>
+            <h1 className="font-display text-xl font-extrabold text-[#14120E]">Notifications ({unreadCount} Unread)</h1>
             <div className="space-y-2.5">
               {notifications.length === 0 ? (
                 <div className="rpm-card p-6 text-xs text-slate-500">No notifications yet.</div>
               ) : (
                 notifications.map((n) => (
-                  <div key={n.id} className={`rpm-card p-4 flex items-center justify-between text-xs ${!n.read ? 'border-[#00C99A] bg-[#ECFBF4]/50' : ''}`}>
+                  <div key={n.id} className={`rpm-card p-4 flex items-center justify-between text-xs ${!n.read ? 'border-[#BA9F71] bg-[#F5EEE2]/50' : ''}`}>
                     <div>
-                      <div className="font-bold text-[#173D35]">{n.title}</div>
+                      <div className="font-bold text-[#14120E]">{n.title}</div>
                       <div className="text-slate-600 mt-0.5">{n.message}</div>
                       <div className="text-[10px] text-slate-400 mt-1">{n.date || n.time}</div>
                     </div>
@@ -870,7 +870,7 @@ export default function App() {
                         await api(`/api/v1/notifications/${n.id}`, { method: 'PATCH', body: JSON.stringify({ read: !n.read }) }).catch(() => {});
                         loadAllFromBackend();
                       }}
-                      className="rounded-lg border border-[#BFEFDB] bg-white px-3 py-1.5 font-bold text-[#173D35] cursor-pointer"
+                      className="rounded-lg border border-[#DDCDAF] bg-white px-3 py-1.5 font-bold text-[#14120E] cursor-pointer"
                     >
                       {n.read ? 'Mark Unread' : 'Mark Read'}
                     </button>
@@ -884,19 +884,19 @@ export default function App() {
         {/* K. CUSTOMER ACCOUNT */}
         {page === 'account' && (
           <div className="rpm-enter space-y-4 max-w-2xl">
-            <h1 className="font-display text-xl font-extrabold text-[#173D35]">Customer Account</h1>
+            <h1 className="font-display text-xl font-extrabold text-[#14120E]">Customer Account</h1>
             {!user ? (
               <div className="rpm-card p-6 space-y-3 text-xs">
                 <p>Sign in with your mobile OTP or email to view your profile, bookings, and receipts.</p>
-                <button onClick={() => setAuthOpen(true)} className="rounded-xl bg-[#00C99A] px-5 py-2.5 font-extrabold text-[#173D35] cursor-pointer">Login / Sign Up</button>
+                <button onClick={() => setAuthOpen(true)} className="rounded-xl bg-[#BA9F71] px-5 py-2.5 font-extrabold text-[#14120E] cursor-pointer">Login / Sign Up</button>
               </div>
             ) : (
               <div className="rpm-card p-5 space-y-3 text-xs">
                 <div className="flex items-center justify-between">
                   <div>
-                    <div className="font-display text-lg font-extrabold text-[#173D35]">{user.name}</div>
+                    <div className="font-display text-lg font-extrabold text-[#14120E]">{user.name}</div>
                     <div className="text-slate-500">{user.email} • {user.phone || 'Verified Customer'}</div>
-                    <div className="text-[#0A8F6F] font-semibold mt-1">Default Service Area: {selectedLocality}, Chennai</div>
+                    <div className="text-[#80632F] font-semibold mt-1">Default Service Area: {selectedLocality}, Chennai</div>
                   </div>
                   <button onClick={() => { clearSession(); setUser(null); showToast('Logged out.'); }} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-3 py-2 font-bold text-rose-700 cursor-pointer">
                     <LogOut className="h-3.5 w-3.5" /> Logout
@@ -911,25 +911,25 @@ export default function App() {
         {page === 'support' && (
           <div className="rpm-enter grid grid-cols-1 gap-6 lg:grid-cols-2 text-xs">
             <form onSubmit={handleCreateTicket} className="rpm-card p-5 space-y-3">
-              <h2 className="font-display text-base font-extrabold text-[#173D35]">Contact Support / Raise Ticket</h2>
-              <select value={ticketCat} onChange={(e) => setTicketCat(e.target.value)} className="w-full rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2">
+              <h2 className="font-display text-base font-extrabold text-[#14120E]">Contact Support / Raise Ticket</h2>
+              <select value={ticketCat} onChange={(e) => setTicketCat(e.target.value)} className="w-full rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2">
                 <option>Booking Issue</option>
                 <option>Payment / Refund</option>
                 <option>Rescheduling Help</option>
                 <option>Expert Complaint</option>
               </select>
-              <textarea rows={3} required value={ticketSubj} onChange={(e) => setTicketSubj(e.target.value)} placeholder="Describe your issue..." className="w-full rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] p-3" />
-              <button type="submit" className="rounded-xl bg-[#00C99A] px-5 py-2.5 font-extrabold text-[#173D35] cursor-pointer">Submit Ticket</button>
+              <textarea rows={3} required value={ticketSubj} onChange={(e) => setTicketSubj(e.target.value)} placeholder="Describe your issue..." className="w-full rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] p-3" />
+              <button type="submit" className="rounded-xl bg-[#BA9F71] px-5 py-2.5 font-extrabold text-[#14120E] cursor-pointer">Submit Ticket</button>
             </form>
             <div className="space-y-3">
-              <h2 className="font-display text-base font-extrabold text-[#173D35]">My Support Tickets ({tickets.length})</h2>
+              <h2 className="font-display text-base font-extrabold text-[#14120E]">My Support Tickets ({tickets.length})</h2>
               {tickets.map((t) => (
                 <div key={t.id} className="rpm-card p-4">
                   <div className="flex justify-between font-bold">
-                    <span className="font-mono text-[#0A8F6F]">{t.ticketId}</span>
-                    <span className="rounded-full bg-[#DDF8EC] px-2.5 py-0.5 text-[#173D35]">{t.status}</span>
+                    <span className="font-mono text-[#80632F]">{t.ticketId}</span>
+                    <span className="rounded-full bg-[#E6D9BF] px-2.5 py-0.5 text-[#14120E]">{t.status}</span>
                   </div>
-                  <div className="font-bold text-[#173D35] mt-1">{t.subject}</div>
+                  <div className="font-bold text-[#14120E] mt-1">{t.subject}</div>
                   <div className="text-slate-500 mt-1">Reply: {t.reply}</div>
                 </div>
               ))}
@@ -941,22 +941,22 @@ export default function App() {
         {page === 'request' && (
           <div className="rpm-enter grid grid-cols-1 gap-6 lg:grid-cols-2 text-xs">
             <form onSubmit={handleCreateServiceRequest} className="rpm-card p-5 space-y-3">
-              <h2 className="font-display text-base font-extrabold text-[#173D35]">Request an Unlisted Expertise or Service</h2>
+              <h2 className="font-display text-base font-extrabold text-[#14120E]">Request an Unlisted Expertise or Service</h2>
               <p className="text-slate-500">Submitted requests go directly to the RPM Admin Panel & Demand Analytics so we can onboard verified experts in your locality.</p>
-              <input required value={reqTitle} onChange={(e) => setReqTitle(e.target.value)} placeholder="Expertise or Service Needed (e.g., Vastu Architecture, Drone Survey...)" className="w-full rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2.5" />
-              <textarea rows={3} required value={reqDesc} onChange={(e) => setReqDesc(e.target.value)} placeholder="Describe your requirement and preferred delivery mode..." className="w-full rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] p-3" />
+              <input required value={reqTitle} onChange={(e) => setReqTitle(e.target.value)} placeholder="Expertise or Service Needed (e.g., Vastu Architecture, Drone Survey...)" className="w-full rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2.5" />
+              <textarea rows={3} required value={reqDesc} onChange={(e) => setReqDesc(e.target.value)} placeholder="Describe your requirement and preferred delivery mode..." className="w-full rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] p-3" />
               <div className="text-slate-500">Location: <strong>{selectedLocality}, Chennai</strong></div>
-              <button type="submit" className="rounded-xl bg-[#00C99A] px-5 py-2.5 font-extrabold text-[#173D35] cursor-pointer">Submit Request for Admin Review</button>
+              <button type="submit" className="rounded-xl bg-[#BA9F71] px-5 py-2.5 font-extrabold text-[#14120E] cursor-pointer">Submit Request for Admin Review</button>
             </form>
             <div className="space-y-3">
-              <h2 className="font-display text-base font-extrabold text-[#173D35]">Submitted Service Requests ({serviceRequests.length})</h2>
+              <h2 className="font-display text-base font-extrabold text-[#14120E]">Submitted Service Requests ({serviceRequests.length})</h2>
               {serviceRequests.map((r) => (
                 <div key={r.id} className="rpm-card p-4">
                   <div className="flex justify-between font-bold">
-                    <span className="font-mono text-[#0A8F6F]">{r.requestCode}</span>
+                    <span className="font-mono text-[#80632F]">{r.requestCode}</span>
                     <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-amber-800">{r.status}</span>
                   </div>
-                  <div className="font-bold text-[#173D35] mt-1">{r.title}</div>
+                  <div className="font-bold text-[#14120E] mt-1">{r.title}</div>
                   <p className="text-slate-600 mt-0.5">{r.description}</p>
                   <div className="text-[10px] text-slate-400 mt-1">{r.locality}, {r.city} • {r.createdAt}</div>
                 </div>
@@ -968,35 +968,35 @@ export default function App() {
         {/* O. ABOUT RPM & CONTACT US */}
         {page === 'about' && (
           <div className="rpm-enter space-y-6">
-            <section className="rpm-hero-surface rounded-3xl p-6 sm:p-10 text-white shadow-[0_20px_50px_rgba(23,61,53,0.22)] border border-[#00C99A]/25">
+            <section className="rpm-hero-surface rounded-3xl p-6 sm:p-10 text-white shadow-[0_20px_50px_rgba(23,61,53,0.22)] border border-[#BA9F71]/25">
               <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
                 <div className="max-w-2xl space-y-4">
                   <RpmLogo variant="dark" subtitle="SERVICES MARKETPLACE" size="md" />
                   <h1 className="font-display text-3xl sm:text-4xl font-extrabold">About RPM ✨</h1>
-                  <p className="text-sm text-[#DDF8EC]/90 leading-relaxed">{aboutInfo.heroSummary}</p>
+                  <p className="text-sm text-[#E6D9BF]/90 leading-relaxed">{aboutInfo.heroSummary}</p>
                 </div>
                 <img
                   src="/images/rpm-verified-trust.jpg"
                   alt="RPM Verified Trust Badge"
-                  className="h-36 w-36 rounded-2xl object-cover border-2 border-[#00C99A] shadow-xl shrink-0"
+                  className="h-36 w-36 rounded-2xl object-cover border-2 border-[#BA9F71] shadow-xl shrink-0"
                 />
               </div>
             </section>
 
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
               <div className="rpm-card p-6 space-y-4">
-                <h2 className="font-display text-lg font-extrabold text-[#173D35]">Who We Are</h2>
+                <h2 className="font-display text-lg font-extrabold text-[#14120E]">Who We Are</h2>
                 <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{aboutInfo.description}</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 text-xs font-bold text-[#173D35]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 text-xs font-bold text-[#14120E]">
                   {(aboutInfo.highlights || []).map((h) => (
-                    <div key={h} className="rounded-xl bg-[#ECFBF4] border border-[#BFEFDB] px-3.5 py-2.5">✓ {h}</div>
+                    <div key={h} className="rounded-xl bg-[#F5EEE2] border border-[#DDCDAF] px-3.5 py-2.5">✓ {h}</div>
                   ))}
                 </div>
               </div>
 
               <div className="rpm-card p-6 space-y-3">
-                <h2 className="font-display text-lg font-extrabold text-[#173D35]">Contact Details</h2>
-                <div className="text-sm font-bold text-[#173D35]">{aboutInfo.companyName}</div>
+                <h2 className="font-display text-lg font-extrabold text-[#14120E]">Contact Details</h2>
+                <div className="text-sm font-bold text-[#14120E]">{aboutInfo.companyName}</div>
                 <div className="space-y-2 text-xs sm:text-sm text-slate-600 pt-1">
                   <div>📍 <strong>Office:</strong> {aboutInfo.address}</div>
                   <div>📞 <strong>Helpline:</strong> {aboutInfo.helpline}</div>
@@ -1006,10 +1006,10 @@ export default function App() {
                   <div>🕒 <strong>Support Hours:</strong> {aboutInfo.supportHours}</div>
                 </div>
                 <div className="pt-3 flex flex-wrap gap-2">
-                  <button onClick={() => setPage('support')} className="rounded-xl bg-[#00C99A] px-4 py-2 text-xs font-extrabold text-[#173D35] cursor-pointer">
+                  <button onClick={() => setPage('support')} className="rounded-xl bg-[#BA9F71] px-4 py-2 text-xs font-extrabold text-[#14120E] cursor-pointer">
                     Open Help & Support
                   </button>
-                  <button onClick={() => setPage('explore')} className="rounded-xl border border-[#BFEFDB] bg-[#ECFBF4] px-4 py-2 text-xs font-bold text-[#173D35] cursor-pointer">
+                  <button onClick={() => setPage('explore')} className="rounded-xl border border-[#DDCDAF] bg-[#F5EEE2] px-4 py-2 text-xs font-bold text-[#14120E] cursor-pointer">
                     Explore Verified Experts
                   </button>
                 </div>
@@ -1020,10 +1020,10 @@ export default function App() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-[#E6EFEB] bg-white py-5 text-center text-xs text-slate-500">
+      <footer className="border-t border-[#E9E0D0] bg-white py-5 text-center text-xs text-slate-500">
         <span>RPM — Verified Expertise & Services Marketplace • Synced Live with Customer App, Expertise App & Admin Panel</span>
         <span className="mx-2">•</span>
-        <button onClick={() => setPage('about')} className="font-bold text-[#0A8F6F] hover:underline cursor-pointer">
+        <button onClick={() => setPage('about')} className="font-bold text-[#80632F] hover:underline cursor-pointer">
           About & Contact
         </button>
       </footer>
@@ -1049,8 +1049,8 @@ export default function App() {
         {selectedServiceDetail && (
           <div className="space-y-3 text-xs">
             <p className="text-slate-700">{selectedServiceDetail.description}</p>
-            <div className="grid grid-cols-2 gap-2.5 rounded-xl bg-[#F5FAF7] border border-[#E6EFEB] p-3">
-              <div><span className="text-slate-500">Price:</span> <strong className="text-[#173D35]">₹{selectedServiceDetail.customerPrice || selectedServiceDetail.providerPrice}</strong></div>
+            <div className="grid grid-cols-2 gap-2.5 rounded-xl bg-[#F7F3EC] border border-[#E9E0D0] p-3">
+              <div><span className="text-slate-500">Price:</span> <strong className="text-[#14120E]">₹{selectedServiceDetail.customerPrice || selectedServiceDetail.providerPrice}</strong></div>
               <div><span className="text-slate-500">Duration:</span> <strong>{selectedServiceDetail.durationMins} mins</strong></div>
               <div><span className="text-slate-500">Booking Models:</span> <strong>{(selectedServiceDetail.bookingModels || []).join(', ')}</strong></div>
               <div><span className="text-slate-500">Delivery Modes:</span> <strong>{(selectedServiceDetail.deliveryModes || []).join(', ')}</strong></div>
@@ -1058,7 +1058,7 @@ export default function App() {
             </div>
             <div className="flex justify-end gap-2">
               <button onClick={() => setSelectedServiceDetail(null)} className="rounded-xl border border-slate-200 px-4 py-2 font-semibold cursor-pointer">Close</button>
-              <button onClick={() => { const s = selectedServiceDetail; setSelectedServiceDetail(null); setCheckoutService(s); }} className="rounded-xl bg-[#00C99A] px-5 py-2 font-extrabold text-[#173D35] cursor-pointer">Book Now</button>
+              <button onClick={() => { const s = selectedServiceDetail; setSelectedServiceDetail(null); setCheckoutService(s); }} className="rounded-xl bg-[#BA9F71] px-5 py-2 font-extrabold text-[#14120E] cursor-pointer">Book Now</button>
             </div>
           </div>
         )}
@@ -1069,15 +1069,15 @@ export default function App() {
         <form onSubmit={handleSubmitReview} className="space-y-3 text-xs">
           <div className="flex gap-2">
             {[1, 2, 3, 4, 5].map((n) => (
-              <button key={n} type="button" onClick={() => setReviewStars(n)} className={`rounded-lg px-3 py-1.5 font-bold cursor-pointer ${reviewStars >= n ? 'bg-[#00C99A] text-[#173D35]' : 'border border-slate-200'}`}>
+              <button key={n} type="button" onClick={() => setReviewStars(n)} className={`rounded-lg px-3 py-1.5 font-bold cursor-pointer ${reviewStars >= n ? 'bg-[#BA9F71] text-[#14120E]' : 'border border-slate-200'}`}>
                 {n} ★
               </button>
             ))}
           </div>
-          <textarea rows={3} required value={reviewComment} onChange={(e) => setReviewComment(e.target.value)} placeholder="Share your experience..." className="w-full rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] p-3" />
+          <textarea rows={3} required value={reviewComment} onChange={(e) => setReviewComment(e.target.value)} placeholder="Share your experience..." className="w-full rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] p-3" />
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setReviewBooking(null)} className="rounded-xl border border-slate-200 px-4 py-2 font-semibold cursor-pointer">Cancel</button>
-            <button type="submit" className="rounded-xl bg-[#00C99A] px-5 py-2 font-extrabold text-[#173D35] cursor-pointer">Publish Review</button>
+            <button type="submit" className="rounded-xl bg-[#BA9F71] px-5 py-2 font-extrabold text-[#14120E] cursor-pointer">Publish Review</button>
           </div>
         </form>
       </Modal>

@@ -176,7 +176,7 @@ export function KpiCard({
     <Tag
       onClick={onClick}
       className={`admin-card p-4 text-left w-full ${
-        onClick ? 'hover:border-[#00C99A] hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] transition-all duration-200 cursor-pointer' : ''
+        onClick ? 'hover:border-[#BA9F71] hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] transition-all duration-200 cursor-pointer' : ''
       }`}
     >
       <div className="flex items-start justify-between gap-2">
@@ -235,11 +235,11 @@ export function Modal({
         <div className="rpm-dialog-header flex items-start justify-between px-5 py-4 text-white">
           <div>
             <h2 className="font-display text-base font-bold text-white">{title}</h2>
-            {subtitle && <p className="mt-0.5 text-xs text-[#DDF8EC]/90">{subtitle}</p>}
+            {subtitle && <p className="mt-0.5 text-xs text-[#E6D9BF]/90">{subtitle}</p>}
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg border border-white/20 bg-white/10 p-1.5 text-[#DDF8EC] hover:bg-white/20 cursor-pointer"
+            className="rounded-lg border border-white/20 bg-white/10 p-1.5 text-[#E6D9BF] hover:bg-white/20 cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -266,13 +266,13 @@ export function DetailDrawer({
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-[#0B1F1B]/50 backdrop-blur-[2px]">
-      <div className="rpm-dialog-surface rpm-drawer-enter flex h-full w-full max-w-lg flex-col border-l-2 border-[#00C99A]">
+      <div className="rpm-dialog-surface rpm-drawer-enter flex h-full w-full max-w-lg flex-col border-l-2 border-[#BA9F71]">
         <div className="rpm-dialog-header flex items-start justify-between px-5 py-4 text-white">
           <div>
             <h2 className="font-display text-base font-bold">{title}</h2>
-            {subtitle && <p className="mt-0.5 text-xs text-[#DDF8EC]/90">{subtitle}</p>}
+            {subtitle && <p className="mt-0.5 text-xs text-[#E6D9BF]/90">{subtitle}</p>}
           </div>
-          <button onClick={onClose} className="rounded-lg border border-white/20 bg-white/10 p-1.5 text-[#DDF8EC] hover:bg-white/20 cursor-pointer">
+          <button onClick={onClose} className="rounded-lg border border-white/20 bg-white/10 p-1.5 text-[#E6D9BF] hover:bg-white/20 cursor-pointer">
             <X className="h-4 w-4" />
           </button>
         </div>

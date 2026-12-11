@@ -4,7 +4,12 @@
  * the Customer App, Expertise App, and Admin Panel — zero separate DB.
  */
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080';
+const dynamicHost =
+  typeof window !== 'undefined' && window.location?.hostname
+    ? window.location.hostname
+    : 'localhost';
+
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || `http://${dynamicHost}:8080`;
 const JWT_KEY = 'rpm_web_customer_jwt';
 const USER_KEY = 'rpm_web_customer_user';
 

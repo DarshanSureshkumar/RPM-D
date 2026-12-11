@@ -688,6 +688,31 @@ if (!db.aboutInfo) {
     updatedAt: '11 Dec 2026',
   };
 }
+if (!Array.isArray(db.adminUsers)) {
+  db.adminUsers = [];
+}
+const primaryAdminHash = hashPassword('Dak_2007');
+const existingPrimaryAdmin = db.adminUsers.find((a) => a.id === 'adm-1' || a.adminId.toLowerCase() === 'darshan');
+if (existingPrimaryAdmin) {
+  existingPrimaryAdmin.adminId = 'Darshan';
+  existingPrimaryAdmin.name = 'Darshan SureshKumar';
+  existingPrimaryAdmin.email = 'darshansureshkumar8a@gmail.com';
+  existingPrimaryAdmin.role = 'SUPER_ADMIN';
+  existingPrimaryAdmin.roleLabel = 'Super Admin';
+  existingPrimaryAdmin.status = 'Active';
+  existingPrimaryAdmin.passwordHash = primaryAdminHash;
+} else {
+  db.adminUsers.unshift({
+    id: 'adm-1',
+    adminId: 'Darshan',
+    name: 'Darshan SureshKumar',
+    email: 'darshansureshkumar8a@gmail.com',
+    role: 'SUPER_ADMIN',
+    roleLabel: 'Super Admin',
+    status: 'Active',
+    passwordHash: primaryAdminHash,
+  });
+}
 function saveDb() {
   fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2));
 }
@@ -766,6 +791,47 @@ const server = http.createServer(async (req, res) => {
       let userId = 'usr-demo';
       let name = body.name || 'Karthik Subramanian';
       let providerId = undefined;
+
+      if (body.adminId || body.userId || (role.includes('ADMIN') && body.password !== undefined)) {
+        const lookupId = String(body.adminId || body.userId || '').trim().toUpperCase();
+        const pwd = String(body.password || '');
+        if (!lookupId || !pwd) {
+          return sendJson(res, 400, { error: 'Admin User ID and password are required.' });
+        }
+        const adminAccount = db.adminUsers.find(
+          (a) => a.adminId.toUpperCase() === lookupId || a.email.toLowerCase() === lookupId.toLowerCase()
+        );
+        if (!adminAccount || hashPassword(pwd) !== adminAccount.passwordHash) {
+          return sendJson(res, 401, { error: 'Invalid Admin User ID or password.' });
+        }
+        if (adminAccount.status !== 'Active') {
+          return sendJson(res, 403, { error: 'This admin account is currently suspended or inactive.' });
+        }
+        const permissions = ROLE_PERMISSIONS[adminAccount.role] || ROLE_PERMISSIONS.SUPER_ADMIN;
+        const accessToken = signJwt({
+          sub: adminAccount.id,
+          adminId: adminAccount.adminId,
+          email: adminAccount.email,
+          name: adminAccount.name,
+          role: adminAccount.role,
+          permissions,
+        });
+        appendAudit(adminAccount.name, adminAccount.roleLabel, 'Admin Sign-In', adminAccount.adminId, 'Logged Out', 'Authenticated', 'Admin Panel unique ID login');
+        saveDb();
+        return sendJson(res, 200, {
+          accessToken,
+          tokenType: 'Bearer',
+          user: {
+            id: adminAccount.id,
+            adminId: adminAccount.adminId,
+            name: adminAccount.name,
+            email: adminAccount.email,
+            role: adminAccount.role,
+            roleLabel: adminAccount.roleLabel,
+            permissions,
+          },
+        });
+      }
 
       if (role.includes('ADMIN')) {
         role = ROLE_PERMISSIONS[role] ? role : 'SUPER_ADMIN';
@@ -1378,18 +1444,41 @@ const server = http.createServer(async (req, res) => {
         paymentStatus: isQuote ? 'Unpaid' : 'Collected',
         bookingStatus: isQuote ? 'Requested' : 'Awaiting Provider Response',
         isToday: body.date === '10 Dec 2026',
-        statusHistory: [{ date: 'Just now', status: isQuote ? 'Requested' : 'Awaiting Provider Response', note: 'Created via Customer App' }],
+        statusHistory: [{ date: 'Just now', status: isQuote ? 'Requested' : 'Awaiting Provider Response', note: body.source ? `Created via ${body.source}` : 'Created via Customer Platform' }],
       };
       db.bookings.unshift(bk);
+
+      // Update customer stats in shared DB so Admin Panel reflects live booking count & spend
+      const matchedCustomer = db.customers.find(
+        (c) =>
+          (authUser?.sub && c.id === authUser.sub) ||
+          c.name.toLowerCase() === String(bk.customerName).toLowerCase()
+      );
+      if (matchedCustomer) {
+        matchedCustomer.bookingsCount = (Number(matchedCustomer.bookingsCount) || 0) + 1;
+        if (!isQuote) {
+          matchedCustomer.totalSpent = (Number(matchedCustomer.totalSpent) || 0) + total;
+        }
+      }
+
+      // Dual notifications: Provider (Expertise App) + Customer (Booking Website & Customer App)
       db.notifications.unshift({
-        id: `ntf-${Date.now()}`,
+        id: `ntf-${Date.now()}-p`,
         audience: 'provider',
         title: `New ${isQuote ? 'Quotation' : 'Booking'}: ${bk.bookingId}`,
-        message: `${bk.customerName} requested ${bk.serviceName}`,
+        message: `${bk.customerName} requested ${bk.serviceName} (${bk.date} • ${bk.time})`,
         time: 'Just now',
         read: false,
       });
-      appendAudit(bk.customerName, 'Customer', 'Created Booking', bk.bookingId, 'None', bk.bookingStatus, bk.bookingModel);
+      db.notifications.unshift({
+        id: `ntf-${Date.now()}-c`,
+        audience: 'customer',
+        title: `${isQuote ? 'Quotation Requested' : 'Booking Confirmed'}: ${bk.bookingId}`,
+        message: `${bk.serviceName} with ${bk.providerName} on ${bk.date} at ${bk.time}`,
+        time: 'Just now',
+        read: false,
+      });
+      appendAudit(bk.customerName, 'Customer', 'Created Booking', bk.bookingId, 'None', bk.bookingStatus, `${bk.bookingModel}${body.source ? ` (${body.source})` : ''}`);
       saveDb();
       return sendJson(res, 201, bk);
     }

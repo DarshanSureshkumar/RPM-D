@@ -28,7 +28,7 @@ export const RpmSplashOverlay: React.FC = () => {
           x: Math.round(Math.cos(angle) * dist),
           y: Math.round(Math.sin(angle) * dist * 0.72),
           size: i % 3 === 0 ? 10 : i % 2 === 0 ? 7 : 5,
-          color: i % 2 === 0 ? '#00C99A' : '#DDF8EC',
+          color: i % 2 === 0 ? '#BA9F71' : '#E6D9BF',
           delayMs: (i % 6) * 35,
         };
       }),
@@ -64,12 +64,12 @@ export const RpmSplashOverlay: React.FC = () => {
       tabIndex={0}
       onKeyDown={(e) => e.key === 'Enter' && dismiss()}
       aria-label="Skip RPM intro animation"
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#173D35] transition-opacity duration-300 cursor-pointer select-none ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#0E0C09] transition-opacity duration-300 cursor-pointer select-none ${
         fading ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >
       {/* Subtle radial glow halo */}
-      <div className="rpm-splash-glow pointer-events-none absolute h-64 w-64 rounded-full bg-[#00C99A]/20 blur-2xl" />
+      <div className="rpm-splash-glow pointer-events-none absolute h-64 w-64 rounded-full bg-[#BA9F71]/20 blur-2xl" />
 
       {/* Converging emerald & mint particles */}
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
@@ -94,7 +94,7 @@ export const RpmSplashOverlay: React.FC = () => {
       {/* Official RPM Logo Reveal */}
       <div className="rpm-splash-logo relative z-10 flex flex-col items-center">
         <RpmLogo variant="dark" size="lg" subtitle="" />
-        <p className="rpm-splash-tagline mt-4 text-sm font-semibold tracking-wide text-[#DDF8EC]">
+        <p className="rpm-splash-tagline mt-4 text-sm font-semibold tracking-wide text-[#E6D9BF]">
           Connecting people with expertise
         </p>
       </div>

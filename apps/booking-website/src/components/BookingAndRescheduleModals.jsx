@@ -73,6 +73,7 @@ export function BookingCheckoutModal({ service, user, locality, onClose, onCreat
         method: 'POST',
         body: JSON.stringify({
           customerName: user?.name || 'Web Customer',
+          source: 'RPM Booking Website',
           customerLocality: locality,
           providerId: service.providerId,
           providerName: service.providerName,
@@ -102,12 +103,12 @@ export function BookingCheckoutModal({ service, user, locality, onClose, onCreat
     <Modal open={!!service} onClose={onClose} title={confirmedBk ? 'Booking Confirmed!' : `Book: ${service.name}`} subtitle={`${service.providerName} • ${service.category}`}>
       {confirmedBk ? (
         <div className="space-y-4 text-center py-4">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#DDF8EC] text-[#0A8F6F]">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E6D9BF] text-[#80632F]">
             <CheckCircle2 className="h-8 w-8" />
           </div>
           <div>
-            <div className="font-mono text-sm font-bold text-[#0A8F6F]">{confirmedBk.bookingId}</div>
-            <h3 className="font-display text-lg font-extrabold text-[#173D35] mt-1">{confirmedBk.serviceName}</h3>
+            <div className="font-mono text-sm font-bold text-[#80632F]">{confirmedBk.bookingId}</div>
+            <h3 className="font-display text-lg font-extrabold text-[#14120E] mt-1">{confirmedBk.serviceName}</h3>
             <p className="text-xs text-slate-600 mt-1">
               {confirmedBk.date} • {confirmedBk.time} • {confirmedBk.deliveryMode}
             </p>
@@ -116,7 +117,7 @@ export function BookingCheckoutModal({ service, user, locality, onClose, onCreat
             </p>
           </div>
           <p className="text-xs text-slate-500">Synced live to the RPM Customer App, Expertise App, and Admin Panel.</p>
-          <button onClick={onClose} className="rounded-xl bg-[#00C99A] px-6 py-2.5 text-xs font-extrabold text-[#173D35] cursor-pointer">
+          <button onClick={onClose} className="rounded-xl bg-[#BA9F71] px-6 py-2.5 text-xs font-extrabold text-[#14120E] cursor-pointer">
             Done
           </button>
         </div>
@@ -126,14 +127,14 @@ export function BookingCheckoutModal({ service, user, locality, onClose, onCreat
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="font-bold text-[#173D35]">Booking Model</label>
-              <select value={bookingModel} onChange={(e) => setBookingModel(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2">
+              <label className="font-bold text-[#14120E]">Booking Model</label>
+              <select value={bookingModel} onChange={(e) => setBookingModel(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2">
                 {(service.bookingModels || ['Scheduled Appointment']).map((m) => <option key={m}>{m}</option>)}
               </select>
             </div>
             <div>
-              <label className="font-bold text-[#173D35]">Delivery Mode</label>
-              <select value={deliveryMode} onChange={(e) => setDeliveryMode(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2">
+              <label className="font-bold text-[#14120E]">Delivery Mode</label>
+              <select value={deliveryMode} onChange={(e) => setDeliveryMode(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2">
                 {(service.deliveryModes || ['Online']).map((m) => <option key={m}>{m}</option>)}
               </select>
             </div>
@@ -142,7 +143,7 @@ export function BookingCheckoutModal({ service, user, locality, onClose, onCreat
           {!isQuote && slotsData && (
             <>
               <div>
-                <label className="font-bold text-[#173D35]">Select Date</label>
+                <label className="font-bold text-[#14120E]">Select Date</label>
                 <div className="mt-1.5 flex flex-wrap gap-2">
                   {slotsData.dates.map((d) => (
                     <button
@@ -150,7 +151,7 @@ export function BookingCheckoutModal({ service, user, locality, onClose, onCreat
                       type="button"
                       disabled={d.blocked}
                       onClick={() => { setSelectedDate(d.date); setSelectedTime(''); }}
-                      className={`rounded-full px-3 py-1.5 font-semibold cursor-pointer disabled:opacity-40 ${selectedDate === d.date ? 'bg-[#173D35] text-white' : 'border border-[#BFEFDB] bg-white text-[#173D35]'}`}
+                      className={`rounded-full px-3 py-1.5 font-semibold cursor-pointer disabled:opacity-40 ${selectedDate === d.date ? 'bg-[#14120E] text-white' : 'border border-[#DDCDAF] bg-white text-[#14120E]'}`}
                     >
                       {d.date}
                     </button>
@@ -159,7 +160,7 @@ export function BookingCheckoutModal({ service, user, locality, onClose, onCreat
               </div>
 
               <div>
-                <label className="font-bold text-[#173D35]">Select Available Time Slot</label>
+                <label className="font-bold text-[#14120E]">Select Available Time Slot</label>
                 <div className="mt-1.5 flex flex-wrap gap-2">
                   {(activeDateObj?.slots || []).map((s) => (
                     <button
@@ -169,10 +170,10 @@ export function BookingCheckoutModal({ service, user, locality, onClose, onCreat
                       onClick={() => setSelectedTime(s.time)}
                       className={`rounded-xl px-3 py-1.5 font-semibold cursor-pointer ${
                         selectedTime === s.time
-                          ? 'bg-[#00C99A] text-[#173D35]'
+                          ? 'bg-[#BA9F71] text-[#14120E]'
                           : !s.available
                             ? 'bg-slate-100 text-slate-400 line-through cursor-not-allowed'
-                            : 'border border-[#BFEFDB] bg-white text-[#173D35]'
+                            : 'border border-[#DDCDAF] bg-white text-[#14120E]'
                       }`}
                     >
                       {s.time} {s.booked ? '(Booked)' : ''}
@@ -185,25 +186,25 @@ export function BookingCheckoutModal({ service, user, locality, onClose, onCreat
 
           {deliveryMode === 'At Customer Location' && (
             <div>
-              <label className="font-bold text-[#173D35]">Your Service Address *</label>
-              <input value={address} onChange={(e) => setAddress(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2" />
+              <label className="font-bold text-[#14120E]">Your Service Address *</label>
+              <input value={address} onChange={(e) => setAddress(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2" />
             </div>
           )}
 
           <div>
-            <label className="font-bold text-[#173D35]">{isQuote ? 'Describe Your Requirement *' : 'Notes / Instructions (Optional)'}</label>
-            <textarea rows={2} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Add details for the expert..." className="mt-1 w-full rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] p-2.5" />
+            <label className="font-bold text-[#14120E]">{isQuote ? 'Describe Your Requirement *' : 'Notes / Instructions (Optional)'}</label>
+            <textarea rows={2} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Add details for the expert..." className="mt-1 w-full rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] p-2.5" />
           </div>
 
           {!isQuote && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="font-bold text-[#173D35]">Coupon Code (Try CHENNAI10)</label>
-                <input value={coupon} onChange={(e) => setCoupon(e.target.value)} placeholder="CHENNAI10" className="mt-1 w-full rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2 uppercase" />
+                <label className="font-bold text-[#14120E]">Coupon Code (Try CHENNAI10)</label>
+                <input value={coupon} onChange={(e) => setCoupon(e.target.value)} placeholder="CHENNAI10" className="mt-1 w-full rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2 uppercase" />
               </div>
               <div>
-                <label className="font-bold text-[#173D35]">Payment Method</label>
-                <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2">
+                <label className="font-bold text-[#14120E]">Payment Method</label>
+                <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2">
                   <option>UPI (GPay / PhonePe)</option>
                   <option>Credit / Debit Card</option>
                   <option>NetBanking</option>
@@ -213,18 +214,18 @@ export function BookingCheckoutModal({ service, user, locality, onClose, onCreat
           )}
 
           {/* Price Breakdown */}
-          <div className="rounded-xl border border-[#BFEFDB] bg-[#ECFBF4] p-3.5 space-y-1">
+          <div className="rounded-xl border border-[#DDCDAF] bg-[#F5EEE2] p-3.5 space-y-1">
             <div className="flex justify-between"><span>Service Fee</span><strong>₹{basePrice.toLocaleString('en-IN')}</strong></div>
             {travelFee > 0 && <div className="flex justify-between"><span>Travel Charge</span><strong>₹{travelFee}</strong></div>}
-            {discount > 0 && <div className="flex justify-between text-[#0A8F6F]"><span>Coupon Discount (CHENNAI10)</span><strong>-₹{discount}</strong></div>}
+            {discount > 0 && <div className="flex justify-between text-[#80632F]"><span>Coupon Discount (CHENNAI10)</span><strong>-₹{discount}</strong></div>}
             {!isQuote && <div className="flex justify-between"><span>GST & Platform Fee (5%)</span><strong>₹{tax}</strong></div>}
-            <div className="flex justify-between border-t border-[#BFEFDB] pt-1.5 text-sm font-extrabold text-[#173D35]">
+            <div className="flex justify-between border-t border-[#DDCDAF] pt-1.5 text-sm font-extrabold text-[#14120E]">
               <span>{isQuote ? 'Payable Now (Quote Request)' : 'Total Payable'}</span>
               <span>₹{totalPayable.toLocaleString('en-IN')}</span>
             </div>
           </div>
 
-          <button type="submit" disabled={submitting} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#00C99A] py-3 text-sm font-extrabold text-[#173D35] hover:bg-[#00b48a] cursor-pointer">
+          <button type="submit" disabled={submitting} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#BA9F71] py-3 text-sm font-extrabold text-[#14120E] hover:bg-[#80632F] cursor-pointer">
             {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
             {isQuote ? 'Submit Quotation Request' : `Confirm & Pay ₹${totalPayable.toLocaleString('en-IN')}`}
           </button>
@@ -288,9 +289,9 @@ export function RescheduleModal({ booking, user, onClose, onRescheduled }) {
   return (
     <Modal open={!!booking} onClose={onClose} title={`Reschedule ${booking.bookingId}`} subtitle={`${booking.serviceName} • ${booking.providerName}`}>
       <div className="space-y-4 text-xs">
-        <div className="rounded-xl border border-[#BFEFDB] bg-[#F5FAF7] p-3">
-          <div className="text-[10px] font-bold uppercase text-[#0A8F6F]">Current Schedule</div>
-          <div className="font-bold text-[#173D35]">{booking.date} at {booking.time}</div>
+        <div className="rounded-xl border border-[#DDCDAF] bg-[#F7F3EC] p-3">
+          <div className="text-[10px] font-bold uppercase text-[#80632F]">Current Schedule</div>
+          <div className="font-bold text-[#14120E]">{booking.date} at {booking.time}</div>
           {booking.originalDate && <div className="text-slate-500 mt-0.5">Original: {booking.originalDate} at {booking.originalTime}</div>}
         </div>
         {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-2.5 font-semibold text-rose-700">{error}</div>}
@@ -298,40 +299,40 @@ export function RescheduleModal({ booking, user, onClose, onRescheduled }) {
         {!confirmStep ? (
           <>
             <div>
-              <label className="font-bold text-[#173D35]">1. Select New Date</label>
+              <label className="font-bold text-[#14120E]">1. Select New Date</label>
               <div className="mt-1.5 flex flex-wrap gap-2">
                 {(slotsData?.dates || []).map((d) => (
-                  <button key={d.date} disabled={d.blocked} onClick={() => { setSelectedDate(d.date); setSelectedTime(''); }} className={`rounded-full px-3 py-1.5 font-semibold cursor-pointer ${selectedDate === d.date ? 'bg-[#173D35] text-white' : 'border border-[#BFEFDB] bg-white text-[#173D35]'}`}>
+                  <button key={d.date} disabled={d.blocked} onClick={() => { setSelectedDate(d.date); setSelectedTime(''); }} className={`rounded-full px-3 py-1.5 font-semibold cursor-pointer ${selectedDate === d.date ? 'bg-[#14120E] text-white' : 'border border-[#DDCDAF] bg-white text-[#14120E]'}`}>
                     {d.date}
                   </button>
                 ))}
               </div>
             </div>
             <div>
-              <label className="font-bold text-[#173D35]">2. Select Available Time Slot</label>
+              <label className="font-bold text-[#14120E]">2. Select Available Time Slot</label>
               <div className="mt-1.5 flex flex-wrap gap-2">
                 {(activeDateObj?.slots || []).map((s) => (
-                  <button key={s.time} disabled={!s.available} onClick={() => setSelectedTime(s.time)} className={`rounded-xl px-3 py-1.5 font-semibold cursor-pointer ${selectedTime === s.time ? 'bg-[#00C99A] text-[#173D35]' : !s.available ? 'bg-slate-100 text-slate-400 line-through' : 'border border-[#BFEFDB] bg-white text-[#173D35]'}`}>
+                  <button key={s.time} disabled={!s.available} onClick={() => setSelectedTime(s.time)} className={`rounded-xl px-3 py-1.5 font-semibold cursor-pointer ${selectedTime === s.time ? 'bg-[#BA9F71] text-[#14120E]' : !s.available ? 'bg-slate-100 text-slate-400 line-through' : 'border border-[#DDCDAF] bg-white text-[#14120E]'}`}>
                     {s.time} {s.booked ? '(Booked)' : ''}
                   </button>
                 ))}
               </div>
             </div>
-            <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Optional reason for rescheduling..." className="w-full rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2" />
-            <div className="rounded-xl bg-[#ECFBF4] border border-[#BFEFDB] p-3">
+            <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Optional reason for rescheduling..." className="w-full rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2" />
+            <div className="rounded-xl bg-[#F5EEE2] border border-[#DDCDAF] p-3">
               <strong>Policy:</strong> Rescheduling fee ₹{slotsData?.standardRescheduleFee || 0}. Updates existing booking record & notifies both you and the expert.
             </div>
-            <button disabled={!selectedDate || !selectedTime} onClick={() => setConfirmStep(true)} className="w-full rounded-xl bg-[#00C99A] py-2.5 font-extrabold text-[#173D35] disabled:opacity-40 cursor-pointer">
+            <button disabled={!selectedDate || !selectedTime} onClick={() => setConfirmStep(true)} className="w-full rounded-xl bg-[#BA9F71] py-2.5 font-extrabold text-[#14120E] disabled:opacity-40 cursor-pointer">
               Review & Confirm Reschedule
             </button>
           </>
         ) : (
-          <div className="space-y-3 rounded-xl border border-[#BFEFDB] bg-white p-4">
-            <div className="font-display text-sm font-bold text-[#173D35]">Confirm New Schedule</div>
+          <div className="space-y-3 rounded-xl border border-[#DDCDAF] bg-white p-4">
+            <div className="font-display text-sm font-bold text-[#14120E]">Confirm New Schedule</div>
             <p>Moving <strong>{booking.bookingId}</strong> from {booking.date} {booking.time} to <strong>{selectedDate} at {selectedTime}</strong>.</p>
             <div className="flex gap-2">
               <button onClick={() => setConfirmStep(false)} className="flex-1 rounded-xl border border-slate-200 py-2 font-semibold cursor-pointer">Back</button>
-              <button onClick={handleConfirm} disabled={submitting} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#00C99A] py-2 font-extrabold text-[#173D35] cursor-pointer">
+              <button onClick={handleConfirm} disabled={submitting} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#BA9F71] py-2 font-extrabold text-[#14120E] cursor-pointer">
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" />} Confirm Reschedule
               </button>
             </div>
@@ -352,23 +353,23 @@ export function ExpertProfileModal({ expert, services, reviews, isSaved, isCompa
   return (
     <Modal open={!!expert} onClose={onClose} title={expert.name} subtitle={`${expert.title} • ${expert.category}`}>
       <div className="space-y-4 text-xs">
-        <div className="flex items-start gap-4 rounded-xl border border-[#BFEFDB] bg-[#ECFBF4]/70 p-4">
+        <div className="flex items-start gap-4 rounded-xl border border-[#DDCDAF] bg-[#F5EEE2]/70 p-4">
           {hasPhoto ? (
-            <img src={expert.profilePhotoUrl} alt={expert.name} className="h-16 w-16 rounded-2xl border-2 border-[#00C99A] object-cover" />
+            <img src={expert.profilePhotoUrl} alt={expert.name} className="h-16 w-16 rounded-2xl border-2 border-[#BA9F71] object-cover" />
           ) : (
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#173D35] font-display text-lg font-extrabold text-[#00C99A]">
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#14120E] font-display text-lg font-extrabold text-[#BA9F71]">
               {expert.initials || expert.name.slice(0, 2).toUpperCase()}
             </div>
           )}
           <div className="flex-1 space-y-1">
-            <div className="flex items-center gap-1.5 font-display text-base font-bold text-[#173D35]">
-              {expert.name} <BadgeCheck className="h-4 w-4 text-[#00C99A]" />
+            <div className="flex items-center gap-1.5 font-display text-base font-bold text-[#14120E]">
+              {expert.name} <BadgeCheck className="h-4 w-4 text-[#BA9F71]" />
             </div>
-            <div className="font-semibold text-[#0A8F6F]">{expert.qualifications}</div>
+            <div className="font-semibold text-[#80632F]">{expert.qualifications}</div>
             <div className="flex flex-wrap gap-3 text-slate-600">
               <span className="inline-flex items-center gap-1 font-bold text-amber-600"><Star className="h-3.5 w-3.5 fill-amber-400" /> {expert.rating} ({expert.reviewsCount})</span>
               <span>{expert.experienceYears} yrs experience</span>
-              <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5 text-[#0A8F6F]" /> {(expert.serviceableLocalities || ['Chennai']).join(', ')}</span>
+              <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5 text-[#80632F]" /> {(expert.serviceableLocalities || ['Chennai']).join(', ')}</span>
             </div>
           </div>
         </div>
@@ -376,28 +377,28 @@ export function ExpertProfileModal({ expert, services, reviews, isSaved, isCompa
         <p className="text-slate-700 leading-relaxed">{expert.bio}</p>
 
         <div className="flex flex-wrap gap-2">
-          <button onClick={() => onToggleSave(expert.id)} className="inline-flex items-center gap-1.5 rounded-xl border border-[#BFEFDB] bg-white px-3.5 py-2 font-bold text-[#173D35] cursor-pointer">
+          <button onClick={() => onToggleSave(expert.id)} className="inline-flex items-center gap-1.5 rounded-xl border border-[#DDCDAF] bg-white px-3.5 py-2 font-bold text-[#14120E] cursor-pointer">
             <Bookmark className="h-3.5 w-3.5" /> {isSaved ? 'Saved ✓' : 'Save Expert'}
           </button>
-          <button onClick={() => onToggleCompare(expert.id)} className="inline-flex items-center gap-1.5 rounded-xl border border-[#BFEFDB] bg-white px-3.5 py-2 font-bold text-[#173D35] cursor-pointer">
+          <button onClick={() => onToggleCompare(expert.id)} className="inline-flex items-center gap-1.5 rounded-xl border border-[#DDCDAF] bg-white px-3.5 py-2 font-bold text-[#14120E] cursor-pointer">
             <Scale className="h-3.5 w-3.5" /> {isComparing ? 'Comparing ✓' : '+ Compare Expert'}
           </button>
         </div>
 
         <div className="space-y-2">
-          <h4 className="font-display text-sm font-bold text-[#173D35]">Published Services ({expertServices.length})</h4>
+          <h4 className="font-display text-sm font-bold text-[#14120E]">Published Services ({expertServices.length})</h4>
           {expertServices.length === 0 ? (
             <p className="text-slate-500">No published services listed yet.</p>
           ) : (
             expertServices.map((srv) => (
-              <div key={srv.id} className="flex items-center justify-between rounded-xl border border-[#E6EFEB] bg-white p-3">
+              <div key={srv.id} className="flex items-center justify-between rounded-xl border border-[#E9E0D0] bg-white p-3">
                 <div>
-                  <div className="font-bold text-[#173D35]">{srv.name}</div>
+                  <div className="font-bold text-[#14120E]">{srv.name}</div>
                   <div className="text-[11px] text-slate-500">{srv.durationMins} mins • {(srv.deliveryModes || []).join(' / ')}</div>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="font-display text-sm font-extrabold text-[#173D35]">₹{srv.customerPrice || srv.providerPrice}</span>
-                  <button onClick={() => { onClose(); onBookService(srv); }} className="rounded-lg bg-[#00C99A] px-3 py-1.5 font-extrabold text-[#173D35] cursor-pointer">
+                  <span className="font-display text-sm font-extrabold text-[#14120E]">₹{srv.customerPrice || srv.providerPrice}</span>
+                  <button onClick={() => { onClose(); onBookService(srv); }} className="rounded-lg bg-[#BA9F71] px-3 py-1.5 font-extrabold text-[#14120E] cursor-pointer">
                     Book Now
                   </button>
                 </div>
@@ -407,12 +408,12 @@ export function ExpertProfileModal({ expert, services, reviews, isSaved, isCompa
         </div>
 
         <div className="space-y-2">
-          <h4 className="font-display text-sm font-bold text-[#173D35]">Verified Customer Reviews ({expertReviews.length})</h4>
+          <h4 className="font-display text-sm font-bold text-[#14120E]">Verified Customer Reviews ({expertReviews.length})</h4>
           {expertReviews.length === 0 ? (
             <p className="text-slate-500">No reviews yet.</p>
           ) : (
             expertReviews.map((r) => (
-              <div key={r.id} className="rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] p-3">
+              <div key={r.id} className="rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] p-3">
                 <div className="flex justify-between font-bold">
                   <span>{r.customerName}</span>
                   <span className="text-amber-600">★ {r.rating}</span>

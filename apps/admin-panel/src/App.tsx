@@ -1,7 +1,15 @@
+import { useState } from 'react';
 import { AdminProvider, useAdmin } from './context/AdminContext';
 import { AdminShell } from './components/layout/AdminShell';
 import { ToastList } from './components/ui/AdminUI';
 import { RpmSplashOverlay } from './components/brand/RpmSplashOverlay';
+import { AdminLoginPage } from './pages/AdminLoginPage';
+import {
+  getSavedAdminSession,
+  clearAdminSession,
+  type AdminSession,
+} from './services/apiClient';
+import { ADMIN_ROLES, type AdminRole } from './types/admin';
 
 import {
   BusinessOverviewPage,
@@ -51,7 +59,13 @@ import {
 import { DisputeResolutionPage } from './pages/DisputeResolutionPages';
 import { DemandAnalyticsPage } from './pages/DemandAnalyticsPages';
 
-function AdminRouter() {
+function AdminRouter({
+  adminSession,
+  onLogout,
+}: {
+  adminSession: AdminSession;
+  onLogout: () => void;
+}) {
   const { activeModule, toasts, dismissToast } = useAdmin();
 
   const renderPage = () => {
@@ -215,7 +229,7 @@ function AdminRouter() {
   return (
     <>
       <RpmSplashOverlay />
-      <AdminShell>
+      <AdminShell adminSession={adminSession} onLogout={onLogout}>
         <div key={activeModule} className="rpm-page-enter">
           {renderPage()}
         </div>
@@ -225,10 +239,45 @@ function AdminRouter() {
   );
 }
 
+function AuthenticatedAdminApp({
+  adminSession,
+  onLogout,
+}: {
+  adminSession: AdminSession;
+  onLogout: () => void;
+}) {
+  const { setCurrentRole } = useAdmin();
+  const [syncedRole, setSyncedRole] = useState(false);
+
+  if (!syncedRole) {
+    const matched = ADMIN_ROLES.find((r) => r === adminSession.roleLabel) as AdminRole | undefined;
+    if (matched) setCurrentRole(matched);
+    setSyncedRole(true);
+  }
+
+  return <AdminRouter adminSession={adminSession} onLogout={onLogout} />;
+}
+
 export default function App() {
+  const [adminSession, setAdminSession] = useState<AdminSession | null>(() => getSavedAdminSession());
+
+  const handleLogout = () => {
+    clearAdminSession();
+    setAdminSession(null);
+  };
+
+  if (!adminSession) {
+    return (
+      <>
+        <RpmSplashOverlay />
+        <AdminLoginPage onSuccess={(session) => setAdminSession(session)} />
+      </>
+    );
+  }
+
   return (
     <AdminProvider>
-      <AdminRouter />
+      <AuthenticatedAdminApp adminSession={adminSession} onLogout={handleLogout} />
     </AdminProvider>
   );
 }

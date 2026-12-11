@@ -125,18 +125,18 @@ export function AuthModal({ open, onClose, onSuccess, defaultLocality = 'Adyar' 
   return (
     <Modal open={open} onClose={onClose} title="Sign In / Register on RPM" subtitle="Shared customer account synced with the RPM Customer App" maxWidth="max-w-md">
       <div className="space-y-4 text-xs">
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#ECFBF4] p-1 border border-[#BFEFDB]">
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#F5EEE2] p-1 border border-[#DDCDAF]">
           <button
             type="button"
             onClick={() => { setMode('otp'); setError(''); }}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 font-bold cursor-pointer ${mode === 'otp' ? 'bg-[#173D35] text-white' : 'text-[#173D35]'}`}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 font-bold cursor-pointer ${mode === 'otp' ? 'bg-[#14120E] text-white' : 'text-[#14120E]'}`}
           >
             <Phone className="h-3.5 w-3.5" /> Mobile SMS OTP
           </button>
           <button
             type="button"
             onClick={() => { setMode('email'); setError(''); }}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 font-bold cursor-pointer ${mode === 'email' ? 'bg-[#173D35] text-white' : 'text-[#173D35]'}`}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 font-bold cursor-pointer ${mode === 'email' ? 'bg-[#14120E] text-white' : 'text-[#14120E]'}`}
           >
             <Mail className="h-3.5 w-3.5" /> Email Login
           </button>
@@ -144,17 +144,17 @@ export function AuthModal({ open, onClose, onSuccess, defaultLocality = 'Adyar' 
 
         {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-2.5 font-semibold text-rose-700">{error}</div>}
         {info && mode === 'otp' && step === 'verify' && (
-          <div className="inline-flex w-full items-center gap-1.5 rounded-xl border border-[#BFEFDB] bg-[#ECFBF4] p-2.5 font-semibold text-[#173D35]">
-            <CheckCircle2 className="h-4 w-4 text-[#00C99A]" /> {info}
+          <div className="inline-flex w-full items-center gap-1.5 rounded-xl border border-[#DDCDAF] bg-[#F5EEE2] p-2.5 font-semibold text-[#14120E]">
+            <CheckCircle2 className="h-4 w-4 text-[#BA9F71]" /> {info}
           </div>
         )}
 
         {mode === 'otp' && step === 'phone' && (
           <form onSubmit={handleRequestOtp} className="space-y-3">
             <div>
-              <label className="font-bold text-[#173D35]">Mobile Number *</label>
+              <label className="font-bold text-[#14120E]">Mobile Number *</label>
               <div className="mt-1 flex gap-2">
-                <select value={countryCode} onChange={(e) => setCountryCode(e.target.value)} className="rounded-xl border border-[#BFEFDB] bg-[#F5FAF7] px-2.5 py-2 font-bold text-[#173D35]">
+                <select value={countryCode} onChange={(e) => setCountryCode(e.target.value)} className="rounded-xl border border-[#DDCDAF] bg-[#F7F3EC] px-2.5 py-2 font-bold text-[#14120E]">
                   <option value="+91">+91</option>
                   <option value="+1">+1</option>
                   <option value="+44">+44</option>
@@ -164,15 +164,15 @@ export function AuthModal({ open, onClose, onSuccess, defaultLocality = 'Adyar' 
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value.replace(/[^\d]/g, '').slice(0, 10))}
                   placeholder="10-digit mobile number"
-                  className="flex-1 rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2 text-sm"
+                  className="flex-1 rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2 text-sm"
                 />
               </div>
             </div>
             <div>
-              <label className="font-bold text-[#173D35]">Full Name (Optional for new customers)</label>
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., Karthik Subramanian" className="mt-1 w-full rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2 text-sm" />
+              <label className="font-bold text-[#14120E]">Full Name (Optional for new customers)</label>
+              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g., Karthik Subramanian" className="mt-1 w-full rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2 text-sm" />
             </div>
-            <button type="submit" disabled={loading} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#00C99A] py-2.5 font-extrabold text-[#173D35] hover:bg-[#00b48a] cursor-pointer">
+            <button type="submit" disabled={loading} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#BA9F71] py-2.5 font-extrabold text-[#14120E] hover:bg-[#80632F] cursor-pointer">
               {loading && <Loader2 className="h-4 w-4 animate-spin" />} Send 5-Digit OTP
             </button>
           </form>
@@ -181,7 +181,7 @@ export function AuthModal({ open, onClose, onSuccess, defaultLocality = 'Adyar' 
         {mode === 'otp' && step === 'verify' && (
           <form onSubmit={handleVerifyOtp} className="space-y-4">
             <div className="text-center text-slate-600">
-              Enter the 5-digit OTP sent to <strong className="text-[#173D35]">{countryCode} {mobile}</strong>
+              Enter the 5-digit OTP sent to <strong className="text-[#14120E]">{countryCode} {mobile}</strong>
             </div>
             <div className="flex justify-center gap-2.5">
               {otp.map((d, i) => (
@@ -194,14 +194,14 @@ export function AuthModal({ open, onClose, onSuccess, defaultLocality = 'Adyar' 
                     if (e.key === 'Backspace' && !otp[i] && i > 0) otpRefs.current[i - 1]?.focus();
                   }}
                   maxLength={5}
-                  className="h-12 w-12 rounded-xl border-2 border-[#BFEFDB] bg-[#F5FAF7] text-center text-lg font-extrabold text-[#173D35] focus:border-[#00C99A] focus:outline-none"
+                  className="h-12 w-12 rounded-xl border-2 border-[#DDCDAF] bg-[#F7F3EC] text-center text-lg font-extrabold text-[#14120E] focus:border-[#BA9F71] focus:outline-none"
                 />
               ))}
             </div>
-            <button type="submit" disabled={loading} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#00C99A] py-2.5 font-extrabold text-[#173D35] cursor-pointer">
+            <button type="submit" disabled={loading} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#BA9F71] py-2.5 font-extrabold text-[#14120E] cursor-pointer">
               {loading && <Loader2 className="h-4 w-4 animate-spin" />} Verify OTP & Sign In
             </button>
-            <div className="flex justify-between text-[11px] font-bold text-[#0A8F6F]">
+            <div className="flex justify-between text-[11px] font-bold text-[#80632F]">
               <button type="button" disabled={cooldown > 0} onClick={handleRequestOtp} className="disabled:opacity-40 cursor-pointer">
                 {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend OTP'}
               </button>
@@ -215,14 +215,14 @@ export function AuthModal({ open, onClose, onSuccess, defaultLocality = 'Adyar' 
         {mode === 'email' && (
           <form onSubmit={handleEmailLogin} className="space-y-3">
             <div>
-              <label className="font-bold text-[#173D35]">Email Address</label>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2 text-sm" />
+              <label className="font-bold text-[#14120E]">Email Address</label>
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2 text-sm" />
             </div>
             <div>
-              <label className="font-bold text-[#173D35]">Password</label>
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E6EFEB] bg-[#F5FAF7] px-3 py-2 text-sm" />
+              <label className="font-bold text-[#14120E]">Password</label>
+              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E9E0D0] bg-[#F7F3EC] px-3 py-2 text-sm" />
             </div>
-            <button type="submit" disabled={loading} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#00C99A] py-2.5 font-extrabold text-[#173D35] cursor-pointer">
+            <button type="submit" disabled={loading} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#BA9F71] py-2.5 font-extrabold text-[#14120E] cursor-pointer">
               {loading && <Loader2 className="h-4 w-4 animate-spin" />} Sign In
             </button>
           </form>
