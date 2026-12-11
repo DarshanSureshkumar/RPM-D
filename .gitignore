@@ -1,0 +1,23 @@
+# Dependencies
+**/node_modules/
+**/.pnp
+**/.pnp.js
+
+# Build outputs
+**/dist/
+**/build/
+**/target/
+**/.expo/
+**/web-build/
+
+# Environment & local state
+.env
+.env.local
+.env.*.local
+backend/db.json
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

@@ -1,0 +1,297 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+
+  /* Unified RPM DScheduling Emerald & Mint Design System */
+  --color-emerald-950: #173D35;
+  --color-emerald-900: #1D4D43;
+  --color-emerald-800: #173D35;
+  --color-emerald-700: #0A8F6F;
+  --color-emerald-600: #00B48A;
+  --color-emerald-500: #00C99A;
+  --color-emerald-200: #BFEFDB;
+  --color-emerald-100: #DDF8EC;
+  --color-emerald-50: #ECFBF4;
+}
+
+@layer base {
+  html, body {
+    font-family: var(--font-sans);
+    background-color: #F4F9F6;
+    color: #14231F;
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  html.dark, html.dark body {
+    background-color: #0B1613;
+    color: #F1F5F9;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+  }
+
+  /* Accessible emerald focus rings & tactile interactions */
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  a:focus-visible {
+    outline: 2px solid #00C99A;
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled) {
+    transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
+  }
+
+  button:not(:disabled):active {
+    transform: scale(0.98);
+  }
+
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  tbody tr {
+    transition: background-color 150ms ease;
+  }
+
+  tbody tr:hover {
+    background-color: rgba(221, 248, 236, 0.34);
+  }
+
+  html.dark tbody tr:hover {
+    background-color: rgba(0, 201, 154, 0.07);
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #BFEFDB;
+  border-radius: 9999px;
+}
+html.dark ::-webkit-scrollbar-thumb {
+  background: #27483F;
+}
+
+.admin-card {
+  background-color: #FFFFFF;
+  border: 1px solid #E3EFE9;
+  border-radius: 1.125rem;
+  box-shadow: 0 1px 2px rgba(23, 61, 53, 0.04), 0 8px 24px rgba(23, 61, 53, 0.045);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 200ms ease;
+}
+
+.admin-card:hover {
+  border-color: #BFEFDB;
+  box-shadow: 0 4px 12px rgba(23, 61, 53, 0.06), 0 12px 28px rgba(0, 201, 154, 0.08);
+}
+
+html.dark .admin-card {
+  background-color: #11221D;
+  border-color: #1F3B33;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+
+html.dark .admin-card:hover {
+  border-color: #2B5448;
+}
+
+/* Graphical background for RPM dialog boxes & drawers */
+.rpm-dialog-surface {
+  background-color: #FFFFFF;
+  background-image:
+    radial-gradient(circle at 100% 0%, rgba(0, 201, 154, 0.14) 0%, transparent 46%),
+    radial-gradient(circle at 0% 100%, rgba(221, 248, 236, 0.75) 0%, transparent 48%),
+    radial-gradient(rgba(23, 61, 53, 0.055) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 18px 18px;
+  border: 1.5px solid #BFEFDB;
+  box-shadow: 0 24px 54px rgba(23, 61, 53, 0.22);
+}
+
+html.dark .rpm-dialog-surface {
+  background-color: #10201C;
+  background-image:
+    radial-gradient(circle at 100% 0%, rgba(0, 201, 154, 0.16) 0%, transparent 46%),
+    radial-gradient(rgba(221, 248, 236, 0.06) 1px, transparent 1px);
+  background-size: 100% 100%, 18px 18px;
+  border-color: #274B41;
+}
+
+.rpm-dialog-header {
+  background-color: #173D35;
+  background-image:
+    radial-gradient(circle at 92% 20%, rgba(0, 201, 154, 0.34) 0%, transparent 52%),
+    radial-gradient(circle at 8% 120%, rgba(221, 248, 236, 0.14) 0%, transparent 45%);
+  border-bottom: 2px solid #00C99A;
+}
+
+/* Graphical menu group & item borders */
+.rpm-menu-group {
+  border: 1px solid rgba(0, 201, 154, 0.2);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(0, 201, 154, 0.03) 100%);
+  border-radius: 0.875rem;
+  padding: 0.375rem;
+}
+
+.rpm-menu-sublist {
+  border-left: 1.5px solid rgba(0, 201, 154, 0.32);
+  margin-left: 0.65rem;
+  padding-left: 0.5rem;
+}
+
+.rpm-menu-item-active {
+  background: linear-gradient(90deg, rgba(0, 201, 154, 0.26) 0%, rgba(0, 201, 154, 0.09) 100%);
+  border: 1px solid rgba(0, 201, 154, 0.65);
+  box-shadow: inset 3px 0 0 #00C99A, 0 4px 12px rgba(0, 201, 154, 0.14);
+}
+
+/* Purposeful micro-animations for page transitions, dialogs, drawers & charts */
+@keyframes rpmFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rpmDialogIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rpmDrawerIn {
+  from {
+    opacity: 0.4;
+    transform: translateX(36px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes rpmBarGrow {
+  from {
+    transform: scaleY(0.12);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.rpm-page-enter {
+  animation: rpmFadeUp 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rpm-dialog-enter {
+  animation: rpmDialogIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rpm-drawer-enter {
+  animation: rpmDrawerIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rpm-bar-grow {
+  transform-origin: bottom;
+  animation: rpmBarGrow 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* RPM Particle Splash Keyframes */
+@keyframes rpmParticleConverge {
+  0% {
+    opacity: 0;
+    transform: translate(var(--sx), var(--sy)) scale(0.5);
+  }
+  20% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 0.95;
+    transform: translate(0, 0) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.2);
+  }
+}
+
+@keyframes rpmSplashLogoIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes rpmSplashTaglineIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rpm-splash-particle {
+  animation: rpmParticleConverge 980ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rpm-splash-logo {
+  animation: rpmSplashLogoIn 480ms cubic-bezier(0.22, 1, 0.36, 1) 760ms both;
+}
+
+.rpm-splash-tagline {
+  animation: rpmSplashTaglineIn 420ms cubic-bezier(0.22, 1, 0.36, 1) 1140ms both;
+}
+
+.rpm-splash-glow {
+  animation: rpmSplashLogoIn 640ms ease-out 720ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html, body {
+    scroll-behavior: auto;
+  }
+  .rpm-page-enter,
+  .rpm-dialog-enter,
+  .rpm-drawer-enter,
+  .rpm-bar-grow,
+  .rpm-splash-particle,
+  .rpm-splash-logo,
+  .rpm-splash-tagline,
+  .rpm-splash-glow {
+    animation: none;
+  }
+}

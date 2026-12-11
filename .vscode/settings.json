@@ -1,0 +1,14 @@
+{
+  "files.exclude": {
+    "**/.git": true,
+    "**/.expo": true
+  },
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/dist": true,
+    "**/package-lock.json": true
+  },
+  "editor.formatOnSave": true,
+  "typescript.tsdk": "apps/admin-panel/node_modules/typescript/lib",
+  "java.compile.nullAnalysis.mode": "automatic"
+}
