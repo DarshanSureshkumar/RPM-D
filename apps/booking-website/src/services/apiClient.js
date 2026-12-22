@@ -33,6 +33,32 @@ export function clearSession() {
   localStorage.removeItem(USER_KEY);
 }
 
+export async function verifyStoredSession() {
+  const saved = getSavedSession();
+  if (!saved?.token) return null;
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${saved.token}`,
+      },
+    });
+    if (res.status === 401) {
+      clearSession();
+      return null;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (data?.user) {
+      const merged = { ...saved.user, ...data.user };
+      saveSession(saved.token, merged);
+      return merged;
+    }
+    return saved.user;
+  } catch {
+    return saved.user;
+  }
+}
+
 export async function api(path, options = {}) {
   const token = localStorage.getItem(JWT_KEY);
   const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -44,6 +70,9 @@ export async function api(path, options = {}) {
     },
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && token && !path.startsWith('/api/v1/auth/')) {
+    clearSession();
+  }
   if (!res.ok) {
     throw new Error(data?.error || `HTTP ${res.status}`);
   }

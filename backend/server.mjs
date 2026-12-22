@@ -4,6 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { sendOtpSms } from './smsProvider.mjs';
+import { initPostgresDualSync, syncDbToPostgres, getPgStatus } from './pgSync.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_ENV_PATH = path.resolve(__dirname, '..', '.env');
@@ -23,6 +24,98 @@ if (fs.existsSync(ROOT_ENV_PATH)) {
 }
 
 const DB_PATH = path.join(__dirname, 'db.json');
+const UPLOADS_DIR = path.join(__dirname, 'uploads', 'verification');
+const MAX_DOC_BYTES = 5 * 1024 * 1024; // 5 MB max per verification document
+const ALLOWED_DOC_MIMES = {
+  'application/pdf': 'pdf',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+function canAccessProviderDocs(authUser, providerId) {
+  if (!authUser) return false;
+  if (authUser.role === 'SUPER_ADMIN') return true;
+  if (Array.isArray(authUser.permissions) && authUser.permissions.includes('provider.verify')) return true;
+  if (authUser.role === 'PROVIDER' && (authUser.providerId === providerId || authUser.sub === providerId)) return true;
+  return false;
+}
+
+function hasValidMagicBytes(buf, mime) {
+  if (!Buffer.isBuffer(buf) || buf.length < 4) return false;
+  if (mime === 'application/pdf') {
+    return buf.subarray(0, 4).toString('ascii') === '%PDF';
+  }
+  if (mime === 'image/jpeg' || mime === 'image/jpg') {
+    return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (mime === 'image/png') {
+    return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  }
+  if (mime === 'image/webp') {
+    return buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+  }
+  return false;
+}
+
+function validateAndStoreVerificationDoc(providerId, doc) {
+  const rawUrl = String(doc?.previewUrl || doc?.dataUrl || '');
+  const dataMatch = rawUrl.match(/^data:([^;]+);base64,([\s\S]+)$/i);
+  if (!dataMatch) {
+    // Reject non-base64 or disallowed data URLs (e.g. svg/html/script)
+    const err = new Error(`Invalid or unsupported file format for "${doc?.label || doc?.fileName || 'document'}". Only PDF, JPG, PNG, and WEBP are allowed.`);
+    err.statusCode = 400;
+    throw err;
+  }
+  const mime = dataMatch[1].toLowerCase().trim();
+  const ext = ALLOWED_DOC_MIMES[mime];
+  if (!ext) {
+    const err = new Error(`File type "${mime}" is not permitted. Allowed types: PDF, JPG, PNG, WEBP.`);
+    err.statusCode = 400;
+    throw err;
+  }
+  const normalizedMime = mime === 'image/jpg' ? 'image/jpeg' : mime;
+  const buf = Buffer.from(dataMatch[2].replace(/\s+/g, ''), 'base64');
+  if (buf.length === 0) {
+    const err = new Error(`Uploaded file "${doc?.fileName || 'document'}" is empty.`);
+    err.statusCode = 400;
+    throw err;
+  }
+  if (buf.length > MAX_DOC_BYTES) {
+    const err = new Error(`File "${doc?.fileName || 'document'}" exceeds the 5 MB limit (${(buf.length / (1024 * 1024)).toFixed(2)} MB).`);
+    err.statusCode = 413;
+    throw err;
+  }
+  if (!hasValidMagicBytes(buf, normalizedMime)) {
+    const err = new Error(`File signature mismatch for "${doc?.fileName || 'document'}". File content does not match declared type ${normalizedMime}.`);
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const safeProv = String(providerId).replace(/[^a-zA-Z0-9_-]/g, '');
+  const safeDocId = String(doc?.id || `doc-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`).replace(/[^a-zA-Z0-9_-]/g, '');
+  const dir = path.join(UPLOADS_DIR, safeProv);
+  fs.mkdirSync(dir, { recursive: true });
+  const diskFile = `${safeDocId}.${ext}`;
+  const fullPath = path.join(dir, diskFile);
+  fs.writeFileSync(fullPath, buf);
+
+  const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+  return {
+    id: safeDocId,
+    label: String(doc?.label || 'Verification Document').trim(),
+    fileName: String(doc?.fileName || `${safeDocId}.${ext}`).replace(/[\\/]/g, '_'),
+    mimeType: normalizedMime,
+    sizeBytes: buf.length,
+    sha256,
+    kind: doc?.kind === 'photo' ? 'photo' : 'document',
+    storagePath: path.relative(__dirname, fullPath).replace(/\\/g, '/'),
+    secureUrl: `/api/v1/providers/${safeProv}/documents/${safeDocId}`,
+    previewUrl: `/api/v1/providers/${safeProv}/documents/${safeDocId}`,
+    uploadedAt: doc?.uploadedAt || new Date().toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
+  };
+}
 const PORT = Number(process.env.PORT || 8080);
 const JWT_SECRET = process.env.JWT_SECRET || 'rpm-dscheduling-local-jwt-secret-key-2026';
 const IS_PRODUCTION = String(process.env.NODE_ENV || 'development').toLowerCase() === 'production';
@@ -715,6 +808,7 @@ if (existingPrimaryAdmin) {
 }
 function saveDb() {
   fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2));
+  syncDbToPostgres(db).catch(() => { });
 }
 
 function sendJson(res, status, data) {
@@ -773,9 +867,16 @@ const server = http.createServer(async (req, res) => {
 
   try {
     if (req.method === 'GET' && p === '/api/v1/health') {
+      const pgStatus = getPgStatus();
       return sendJson(res, 200, {
         status: 'UP',
-        mode: 'Shared Local REST API (Spring Boot Contract + JWT RBAC)',
+        mode: pgStatus.connected
+          ? 'Dual-Database Sync Active (PostgreSQL 16 + backend/db.json)'
+          : 'Shared Local REST API (backend/db.json active; PostgreSQL 16 pending credentials)',
+        databases: {
+          jsonDb: { connected: true, path: 'backend/db.json' },
+          postgresql: pgStatus,
+        },
         city: 'Chennai',
         timestamp: new Date().toISOString(),
       });
@@ -854,6 +955,9 @@ const server = http.createServer(async (req, res) => {
         } else {
           role = 'CUSTOMER';
           const cust = db.customers.find((x) => x.email.toLowerCase() === email);
+          if (cust && cust.passwordHash && body.password !== undefined && hashPassword(String(body.password)) !== cust.passwordHash) {
+            return sendJson(res, 401, { error: 'Invalid email or password.' });
+          }
           userId = cust ? cust.id : 'cus-1';
           name = cust ? cust.name : (body.name || 'Karthik Subramanian');
         }
@@ -879,6 +983,22 @@ const server = http.createServer(async (req, res) => {
         const qual = body.educationalQualification
           ? `${body.educationalQualification.degree} (${body.educationalQualification.institution}${body.educationalQualification.graduationYear ? `, ${body.educationalQualification.graduationYear}` : ''})`
           : (body.qualifications || 'Verified Degree');
+        let storedDocs = undefined;
+        if (Array.isArray(body.verificationDocuments) && body.verificationDocuments.length > 0) {
+          storedDocs = [];
+          for (const d of body.verificationDocuments) {
+            if (typeof d?.previewUrl === 'string' && d.previewUrl.startsWith('data:') && !d.previewUrl.startsWith('data:image/svg+xml')) {
+              try {
+                storedDocs.push(validateAndStoreVerificationDoc(id, d));
+              } catch (valErr) {
+                return sendJson(res, valErr.statusCode || 400, { error: valErr.message });
+              }
+            } else {
+              storedDocs.push(d);
+            }
+          }
+        }
+        const storedPhotoDoc = storedDocs?.find((d) => d.kind === 'photo');
         const newProv = {
           id,
           code,
@@ -898,13 +1018,13 @@ const server = http.createServer(async (req, res) => {
           city: 'Chennai',
           serviceableLocalities: body.serviceableLocalities || ['Adyar'],
           providerLocation: body.providerLocation || 'Chennai, Tamil Nadu',
-          documentsSubmitted: Array.isArray(body.verifiedDocuments) && body.verifiedDocuments.length > 0
-            ? body.verifiedDocuments
-            : ['Govt_Photo_ID_Verified.pdf', 'Educational_Degree_Certificate.pdf'],
-          profilePhotoUrl: body.profilePhotoUrl || buildSvgPreview(name, `${body.category || 'Expert'} • Chennai`, 'LIVE PHOTO', true),
-          verificationDocuments: Array.isArray(body.verificationDocuments) && body.verificationDocuments.length > 0
-            ? body.verificationDocuments
-            : undefined,
+          documentsSubmitted: storedDocs && storedDocs.length > 0
+            ? storedDocs.map((d) => d.fileName)
+            : Array.isArray(body.verifiedDocuments) && body.verifiedDocuments.length > 0
+              ? body.verifiedDocuments
+              : ['Govt_Photo_ID_Verified.pdf', 'Educational_Degree_Certificate.pdf'],
+          profilePhotoUrl: storedPhotoDoc?.secureUrl || body.profilePhotoUrl || buildSvgPreview(name, `${body.category || 'Expert'} • Chennai`, 'LIVE PHOTO', true),
+          verificationDocuments: storedDocs,
           verificationStatus: 'Pending',
           accountStatus: 'Pending',
           rating: 5.0,
@@ -947,32 +1067,60 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
+      const cleanEmail = String(body.email || `customer.${Date.now()}@gmail.com`).trim().toLowerCase();
+      const existingCust = db.customers.find((c) => c.email.toLowerCase() === cleanEmail);
+      if (existingCust) {
+        return sendJson(res, 409, { error: 'An account with this email already exists. Please sign in.' });
+      }
       const cust = {
         id: `cus-${Date.now()}`,
         code: `CUS-CHN-${Math.floor(110 + Math.random() * 880)}`,
         name: String(body.name || 'New Customer').trim(),
-        email: body.email || `customer.${Date.now()}@gmail.com`,
+        email: cleanEmail,
         phone: body.phone || '+91 98400 00000',
         locality: body.locality || 'Adyar',
         city: body.city || 'Chennai',
         status: 'Active',
-        joinedAt: '10 Dec 2026',
+        joinedAt: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
+        ...(body.password ? { passwordHash: hashPassword(String(body.password)) } : {}),
       };
       db.customers.unshift(cust);
       saveDb();
       const permissions = ROLE_PERMISSIONS.CUSTOMER;
       const accessToken = signJwt({ sub: cust.id, email: cust.email, name: cust.name, role: 'CUSTOMER', permissions });
+      const { passwordHash: _ignoredHash, ...safeCust } = cust;
       return sendJson(res, 201, {
         accessToken,
         tokenType: 'Bearer',
-        user: { id: cust.id, name: cust.name, email: cust.email, role: 'CUSTOMER', permissions },
-        customer: cust,
+        user: { id: cust.id, name: cust.name, email: cust.email, phone: cust.phone, locality: cust.locality, city: cust.city, role: 'CUSTOMER', permissions },
+        customer: safeCust,
       });
     }
 
     if (req.method === 'GET' && p === '/api/v1/auth/me') {
       if (!authUser) return sendJson(res, 401, { error: 'Missing or invalid Bearer token' });
-      return sendJson(res, 200, { user: authUser });
+      const liveCust = db.customers.find((c) => c.id === authUser.sub || (authUser.email && c.email.toLowerCase() === String(authUser.email).toLowerCase()));
+      return sendJson(res, 200, {
+        authenticated: true,
+        expiresAt: authUser.exp,
+        user: {
+          id: authUser.sub,
+          name: liveCust?.name || authUser.name,
+          email: liveCust?.email || authUser.email,
+          phone: liveCust?.phone || authUser.phone,
+          locality: liveCust?.locality || 'Adyar',
+          city: liveCust?.city || 'Chennai',
+          role: authUser.role,
+          permissions: authUser.permissions || [],
+        },
+      });
+    }
+
+    if (req.method === 'POST' && p === '/api/v1/auth/refresh') {
+      if (!authUser) return sendJson(res, 401, { error: 'Missing or expired Bearer token. Please sign in again.' });
+      const { iat: _iat, exp: _exp, ...claims } = authUser;
+      const accessToken = signJwt(claims);
+      return sendJson(res, 200, { accessToken, tokenType: 'Bearer', user: claims });
     }
 
     // --- CUSTOMER PHONE SMS OTP AUTHENTICATION ---
@@ -1131,12 +1279,25 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, visible);
     }
     if (req.method === 'GET' && p === '/api/v1/expertise') {
+      const approvedProvIds = new Set(
+        db.providers.filter((pr) => pr.verificationStatus === 'Approved' && pr.accountStatus === 'Active').map((pr) => pr.id)
+      );
       const enriched = [...db.expertiseAreas]
         .sort((a, b) => (a.displayOrder || 999) - (b.displayOrder || 999))
         .map((e) => ({
           ...e,
-          expertsCount: db.providers.filter((pr) => pr.expertiseAreaId === e.id || pr.expertiseArea === e.name).length,
-          servicesCount: db.services.filter((sv) => sv.expertiseAreaId === e.id || sv.expertiseArea === e.name).length,
+          expertsCount: db.providers.filter(
+            (pr) =>
+              approvedProvIds.has(pr.id) &&
+              (pr.expertiseAreaId === e.id || pr.expertiseArea === e.name)
+          ).length,
+          servicesCount: db.services.filter(
+            (sv) =>
+              sv.approvalStatus === 'Approved' &&
+              sv.published &&
+              approvedProvIds.has(sv.providerId) &&
+              (sv.expertiseAreaId === e.id || sv.expertiseArea === e.name)
+          ).length,
         }));
       return sendJson(res, 200, enriched);
     }
@@ -1229,6 +1390,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && prvSlotsMatch) {
       const prov = db.providers.find((x) => x.id === prvSlotsMatch[1]);
       if (!prov) return sendJson(res, 404, { error: 'Expert not found.' });
+      if (prov.verificationStatus !== 'Approved' || prov.accountStatus !== 'Active') {
+        return sendJson(res, 403, { error: 'Expert is not approved and active for public bookings.' });
+      }
       const dates = ['11 Dec 2026', '12 Dec 2026', '13 Dec 2026', '14 Dec 2026'];
       const times = ['10:00 AM', '11:30 AM', '02:00 PM', '03:00 PM', '04:30 PM', '06:00 PM'];
       const blockedRaw = String(prov.availability?.blockedDates || '').toLowerCase();
@@ -1285,10 +1449,18 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, state: db });
     }
 
-    // Create Service (Expertise App -> Admin Panel Pending Approval)
+    // Create Service (Expertise App -> Admin Panel Pending Approval; W2-05: Only Approved & Active experts can publish)
     if (req.method === 'POST' && p === '/api/v1/services') {
       const body = await parseBody(req);
       const prov = db.providers.find((x) => x.id === body.providerId);
+      if (!prov) {
+        return sendJson(res, 404, { error: 'Expert profile not found.' });
+      }
+      if (!body.isDraft && (prov.verificationStatus !== 'Approved' || prov.accountStatus !== 'Active')) {
+        return sendJson(res, 403, {
+          error: `Only Approved and Active experts can publish services. Current status: ${prov.verificationStatus} (${prov.accountStatus}).`,
+        });
+      }
       const commPct = 14;
       const base = Number(body.providerPrice) || 1500;
       const srv = {
@@ -1298,8 +1470,8 @@ const server = http.createServer(async (req, res) => {
         description: body.description || '',
         category: body.category || 'Legal Services',
         expertiseArea: body.expertiseArea || 'General Advisory',
-        providerId: body.providerId || 'prv-1',
-        providerName: prov ? prov.name : body.providerName || 'Expert',
+        providerId: prov.id,
+        providerName: prov.name || body.providerName || 'Expert',
         pricingModel: body.pricingModel || 'Fixed',
         providerPrice: base,
         sessionCount: Number(body.sessionCount) || 1,
@@ -1321,57 +1493,241 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 201, srv);
     }
 
-    // Approve/Reject Service (Admin Panel -> Expertise App & Customer App)
+    // Approve/Reject Service (Admin Panel -> Expertise App & Customer App; W2-05: Enforce expert approval rule)
     const srvApproveMatch = p.match(/^\/api\/v1\/services\/([^/]+)\/approve$/);
     if (req.method === 'PATCH' && srvApproveMatch) {
       if (!hasPermission(authUser, 'service.approve')) return sendJson(res, 403, { error: 'Missing permission: service.approve' });
       const body = await parseBody(req);
       const srv = db.services.find((s) => s.id === srvApproveMatch[1]);
       if (!srv) return sendJson(res, 404, { error: 'Service not found' });
+      const prov = db.providers.find((x) => x.id === srv.providerId);
+      if (body.decision === 'Approved' && (!prov || prov.verificationStatus !== 'Approved' || prov.accountStatus !== 'Active')) {
+        return sendJson(res, 403, {
+          error: `Cannot publish service: expert ${srv.providerName} is ${prov?.verificationStatus || 'Unknown'} (${prov?.accountStatus || 'Unknown'}). Only Approved and Active experts can publish services.`,
+        });
+      }
       const prev = srv.approvalStatus;
       srv.approvalStatus = body.decision;
       srv.published = body.decision === 'Approved';
       srv.correctionNote = body.reason || '';
-      appendAudit(body.actor || authUser?.name || 'Admin', body.role || authUser?.role || 'Super Admin', 'Service Approval', srv.code, prev, srv.approvalStatus, body.reason || '');
+      appendAudit(authUser?.name || body.actor || 'Admin', authUser?.roleLabel || body.role || authUser?.role || 'Super Admin', 'Service Approval', srv.code, prev, srv.approvalStatus, body.reason || '');
       saveDb();
       return sendJson(res, 200, srv);
     }
 
-    // Verify Provider (Admin Panel -> Expertise App & Customer App)
+    // Verify Provider (W2-04: Approve, Reject, or Request Additional Information with reason, admin identity, timestamp, history & transition guard)
     const prvVerifyMatch = p.match(/^\/api\/v1\/providers\/([^/]+)\/verify$/);
     if (req.method === 'PATCH' && prvVerifyMatch) {
       if (!hasPermission(authUser, 'provider.verify')) return sendJson(res, 403, { error: 'Missing permission: provider.verify' });
       const body = await parseBody(req);
       const prov = db.providers.find((x) => x.id === prvVerifyMatch[1]);
       if (!prov) return sendJson(res, 404, { error: 'Provider not found' });
-      const prev = prov.verificationStatus;
-      prov.verificationStatus = body.decision;
-      if (body.decision === 'Approved') prov.accountStatus = 'Active';
-      appendAudit(body.actor || authUser?.name || 'Admin', body.role || authUser?.role || 'Operations Admin', 'Provider Verification', prov.code, prev, body.decision, body.reason || '');
+
+      const allowedDecisions = ['Under Review', 'Approved', 'Rejected', 'Correction Required'];
+      const decision = String(body.decision || '').trim();
+      if (!allowedDecisions.includes(decision)) {
+        return sendJson(res, 400, { error: `Invalid verification decision "${decision}". Allowed: ${allowedDecisions.join(', ')}.` });
+      }
+
+      const reasonText = String(body.reason || '').trim();
+      if ((decision === 'Rejected' || decision === 'Correction Required') && !reasonText) {
+        return sendJson(res, 400, { error: `A reviewer reason is required when marking an expert as ${decision}.` });
+      }
+
+      const prev = prov.verificationStatus || 'Pending';
+      if (prev === decision) {
+        return sendJson(res, 409, { error: `Invalid status change: expert is already "${prev}".` });
+      }
+
+      const validTransitions = {
+        Pending: ['Under Review', 'Approved', 'Rejected', 'Correction Required'],
+        'Under Review': ['Approved', 'Rejected', 'Correction Required'],
+        'Correction Required': ['Under Review', 'Approved', 'Rejected'],
+        Approved: ['Rejected', 'Correction Required'],
+        Rejected: ['Under Review', 'Correction Required'],
+      };
+      const allowedNext = validTransitions[prev] || allowedDecisions;
+      if (!allowedNext.includes(decision)) {
+        return sendJson(res, 409, { error: `Invalid status transition from "${prev}" to "${decision}". Allowed next statuses: ${allowedNext.join(', ')}.` });
+      }
+
+      if (decision === 'Approved' && (prov.accountStatus === 'Suspended' || prov.accountStatus === 'Restricted')) {
+        return sendJson(res, 409, { error: `Cannot approve expert while account is ${prov.accountStatus}. Reactivate account first.` });
+      }
+
+      const decidedAt = new Date().toISOString();
+      const adminId = authUser?.adminId || authUser?.sub || 'adm-unknown';
+      const actorName = authUser?.name || body.actor || 'Admin';
+      const actorRole = authUser?.roleLabel || authUser?.role || body.role || 'Operations Admin';
+      const finalReason = reasonText || `Marked ${decision} by ${actorName}`;
+
+      if (!Array.isArray(prov.verificationHistory)) prov.verificationHistory = [];
+      prov.verificationHistory.unshift({
+        id: `vh-${Date.now()}`,
+        date: decidedAt.slice(0, 10),
+        timestamp: decidedAt,
+        adminId,
+        reviewer: `${actorName} (${actorRole})`,
+        fromStatus: prev,
+        decision,
+        reason: finalReason,
+      });
+
+      prov.verificationStatus = decision;
+      if (decision === 'Approved') {
+        prov.accountStatus = 'Active';
+        prov.verifiedAt = decidedAt;
+        prov.correctionNote = '';
+      } else {
+        prov.correctionNote = finalReason;
+        // W2-05: Immediately unpublish services if expert is no longer Approved
+        db.services.forEach((s) => {
+          if (s.providerId === prov.id && s.published) s.published = false;
+        });
+      }
+
+      db.notifications.unshift({
+        id: `ntf-${Date.now()}-v`,
+        audience: 'provider',
+        providerId: prov.id,
+        title: `Verification Update: ${decision}`,
+        message: `${prov.name}: Your verification status changed from ${prev} to ${decision}. Reason: ${finalReason}`,
+        time: 'Just now',
+        read: false,
+      });
+
+      appendAudit(actorName, actorRole, 'Provider Verification', prov.code, prev, decision, finalReason);
       saveDb();
       return sendJson(res, 200, prov);
     }
 
-    // Suspend / Reactivate Provider
+    // Suspend / Reactivate Provider (W2-05: Unpublish services when suspended/restricted)
     const prvStatusMatch = p.match(/^\/api\/v1\/providers\/([^/]+)\/status$/);
     if (req.method === 'PATCH' && prvStatusMatch) {
       if (!hasPermission(authUser, 'provider.verify')) return sendJson(res, 403, { error: 'Missing permission: provider.verify' });
       const body = await parseBody(req);
       const prov = db.providers.find((x) => x.id === prvStatusMatch[1]);
       if (!prov) return sendJson(res, 404, { error: 'Provider not found' });
+      const allowedAccountStatuses = ['Active', 'Suspended', 'Restricted'];
+      const nextStatus = body.accountStatus || 'Suspended';
+      if (!allowedAccountStatuses.includes(nextStatus)) {
+        return sendJson(res, 400, { error: `Invalid account status "${nextStatus}".` });
+      }
       const prev = prov.accountStatus;
-      prov.accountStatus = body.accountStatus || 'Suspended';
-      appendAudit(body.actor || authUser?.name || 'Admin', body.role || authUser?.role || 'Operations Admin', 'Account Status Updated', prov.code, prev, prov.accountStatus, body.reason || '');
+      prov.accountStatus = nextStatus;
+      if (nextStatus !== 'Active') {
+        prov.restrictionReason = body.reason || `Marked ${nextStatus} by Admin`;
+        db.services.forEach((s) => {
+          if (s.providerId === prov.id && s.published) s.published = false;
+        });
+      } else {
+        prov.restrictionReason = '';
+      }
+      appendAudit(authUser?.name || body.actor || 'Admin', authUser?.roleLabel || body.role || authUser?.role || 'Operations Admin', 'Account Status Updated', prov.code, prev, prov.accountStatus, body.reason || '');
       saveDb();
       return sendJson(res, 200, prov);
     }
 
-    // Update Provider Documents, Photo & Educational Qualification (Expertise App -> Admin Panel Verification)
-    const prvDocsMatch = p.match(/^\/api\/v1\/providers\/([^/]+)\/documents$/);
-    if (req.method === 'PATCH' && prvDocsMatch) {
-      const body = await parseBody(req);
-      const prov = db.providers.find((x) => x.id === prvDocsMatch[1]);
+    // Secure Download / Stream Individual Verification Document (Strictly Expert Owner + Authorized Admin Only)
+    const prvDocFileMatch = p.match(/^\/api\/v1\/providers\/([^/]+)\/documents\/([^/]+)$/);
+    if (req.method === 'GET' && prvDocFileMatch) {
+      const targetProvId = prvDocFileMatch[1];
+      const targetDocId = prvDocFileMatch[2];
+      if (!authUser) {
+        return sendJson(res, 401, { error: 'Authentication required to access verification documents.' });
+      }
+      if (!canAccessProviderDocs(authUser, targetProvId)) {
+        return sendJson(res, 403, { error: 'Forbidden: Verification documents are accessible only to the expert and authorized admins.' });
+      }
+      const prov = db.providers.find((x) => x.id === targetProvId);
       if (!prov) return sendJson(res, 404, { error: 'Provider not found' });
+      const doc = (prov.verificationDocuments || []).find((d) => d.id === targetDocId);
+      if (!doc) return sendJson(res, 404, { error: 'Document not found' });
+
+      if (doc.storagePath) {
+        const absPath = path.resolve(__dirname, doc.storagePath);
+        if (!absPath.startsWith(UPLOADS_DIR) || !fs.existsSync(absPath)) {
+          return sendJson(res, 404, { error: 'Stored document file missing on server.' });
+        }
+        const fileBuf = fs.readFileSync(absPath);
+        res.writeHead(200, {
+          'Content-Type': doc.mimeType || 'application/octet-stream',
+          'Content-Length': fileBuf.length,
+          'Content-Disposition': `inline; filename="${String(doc.fileName || 'document').replace(/"/g, '')}"`,
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Headers': 'Content-Type,Authorization',
+        });
+        res.end(fileBuf);
+        return;
+      }
+
+      // Legacy base64 data URL fallback if stored before disk migration
+      if (typeof doc.previewUrl === 'string' && doc.previewUrl.startsWith('data:')) {
+        const m = doc.previewUrl.match(/^data:([^;]+);base64,([\s\S]+)$/i);
+        if (m) {
+          const buf = Buffer.from(m[2], 'base64');
+          res.writeHead(200, {
+            'Content-Type': m[1],
+            'Content-Length': buf.length,
+            'Content-Disposition': `inline; filename="${String(doc.fileName || 'document').replace(/"/g, '')}"`,
+            'Cache-Control': 'private, no-store',
+            'X-Content-Type-Options': 'nosniff',
+            'Access-Control-Allow-Origin': '*',
+          });
+          res.end(buf);
+          return;
+        }
+      }
+      return sendJson(res, 404, { error: 'Document content unavailable.' });
+    }
+
+    // List Provider Verification Documents Metadata (Strictly Expert Owner + Authorized Admin Only)
+    const prvDocsMatch = p.match(/^\/api\/v1\/providers\/([^/]+)\/documents$/);
+    if (req.method === 'GET' && prvDocsMatch) {
+      const targetProvId = prvDocsMatch[1];
+      if (!authUser) {
+        return sendJson(res, 401, { error: 'Authentication required to list verification documents.' });
+      }
+      if (!canAccessProviderDocs(authUser, targetProvId)) {
+        return sendJson(res, 403, { error: 'Forbidden: Only the expert or an authorized admin can view these documents.' });
+      }
+      const prov = db.providers.find((x) => x.id === targetProvId);
+      if (!prov) return sendJson(res, 404, { error: 'Provider not found' });
+      return sendJson(res, 200, {
+        providerId: prov.id,
+        providerName: prov.name,
+        verificationStatus: prov.verificationStatus,
+        documents: prov.verificationDocuments || [],
+      });
+    }
+
+    // Upload / Update Provider Documents, Photo & Educational Qualification (Strictly Expert Owner + Authorized Admin Only)
+    if (req.method === 'PATCH' && prvDocsMatch) {
+      const targetProvId = prvDocsMatch[1];
+      if (!authUser) {
+        return sendJson(res, 401, { error: 'JWT authentication required to upload verification documents.' });
+      }
+      if (!canAccessProviderDocs(authUser, targetProvId)) {
+        return sendJson(res, 403, { error: 'Forbidden: You can only upload verification documents to your own expert profile.' });
+      }
+      const body = await parseBody(req);
+      const prov = db.providers.find((x) => x.id === targetProvId);
+      if (!prov) return sendJson(res, 404, { error: 'Provider not found' });
+
+      let validatedDocs = null;
+      if (Array.isArray(body.verificationDocuments) && body.verificationDocuments.length > 0) {
+        validatedDocs = [];
+        for (const d of body.verificationDocuments) {
+          try {
+            validatedDocs.push(validateAndStoreVerificationDoc(prov.id, d));
+          } catch (valErr) {
+            return sendJson(res, valErr.statusCode || 400, { error: valErr.message });
+          }
+        }
+      }
+
       if (body.educationalQualification) {
         prov.educationalQualification = body.educationalQualification;
         const eq = body.educationalQualification;
@@ -1379,13 +1735,41 @@ const server = http.createServer(async (req, res) => {
           prov.qualifications = `${eq.degree} (${eq.institution || 'Verified Institution'}${eq.graduationYear ? `, ${eq.graduationYear}` : ''})`;
         }
       }
-      if (body.profilePhotoUrl) prov.profilePhotoUrl = body.profilePhotoUrl;
-      if (Array.isArray(body.verificationDocuments) && body.verificationDocuments.length > 0) {
-        prov.verificationDocuments = body.verificationDocuments;
-        prov.documentsSubmitted = body.verificationDocuments.map((d) => d.fileName);
+
+      if (validatedDocs) {
+        prov.verificationDocuments = validatedDocs;
+        prov.documentsSubmitted = validatedDocs.map((d) => d.fileName);
+        const photoDoc = validatedDocs.find((d) => d.kind === 'photo');
+        if (photoDoc) prov.profilePhotoUrl = photoDoc.secureUrl;
+      } else if (body.profilePhotoUrl && String(body.profilePhotoUrl).startsWith('data:')) {
+        try {
+          const photoStored = validateAndStoreVerificationDoc(prov.id, {
+            id: `photo-${Date.now()}`,
+            label: 'Live Verification Photo',
+            fileName: 'live_verification_photo.jpg',
+            kind: 'photo',
+            previewUrl: body.profilePhotoUrl,
+          });
+          prov.profilePhotoUrl = photoStored.secureUrl;
+          prov.verificationDocuments = [
+            photoStored,
+            ...(prov.verificationDocuments || []).filter((d) => d.kind !== 'photo'),
+          ];
+        } catch (valErr) {
+          return sendJson(res, valErr.statusCode || 400, { error: valErr.message });
+        }
       }
+
       ensureProviderDocs(prov);
-      appendAudit(prov.name, 'Provider', 'Uploaded Verification Documents & Photo', prov.code, '-', `${prov.verificationDocuments.length} files`, prov.qualifications);
+      appendAudit(
+        authUser.name || prov.name,
+        authUser.role || 'Provider',
+        'Uploaded Verified Documents & Photo',
+        prov.code,
+        '-',
+        `${(prov.verificationDocuments || []).length} validated file(s)`,
+        prov.qualifications
+      );
       saveDb();
       return sendJson(res, 200, prov);
     }
@@ -1404,7 +1788,20 @@ const server = http.createServer(async (req, res) => {
 
     // Create Booking / Quotation (Customer App -> Expertise App & Admin Panel with Double-Booking Guard)
     if (req.method === 'POST' && p === '/api/v1/bookings') {
+      if (!authUser) {
+        return sendJson(res, 401, { error: 'JWT authentication required to create a booking. Please sign in.' });
+      }
       const body = await parseBody(req);
+      const prov = db.providers.find((x) => x.id === (body.providerId || 'prv-1'));
+      if (!prov || prov.verificationStatus !== 'Approved' || prov.accountStatus !== 'Active') {
+        return sendJson(res, 403, { error: 'Bookings are only permitted with Approved and Active experts.' });
+      }
+      if (body.serviceId) {
+        const srv = db.services.find((s) => s.id === body.serviceId);
+        if (srv && (srv.approvalStatus !== 'Approved' || !srv.published)) {
+          return sendJson(res, 403, { error: 'Selected service is not published or approved for booking.' });
+        }
+      }
       const isQuote = body.bookingModel === 'Quotation Request';
       if (!isQuote) {
         const conflict = db.bookings.find(
@@ -1486,6 +1883,9 @@ const server = http.createServer(async (req, res) => {
     // --- EASY RESCHEDULING API (Slot Validation, Double-Booking Guard, Cutoff Policy, History Preservation, Dual Notifications) ---
     const bkReschedMatch = p.match(/^\/api\/v1\/bookings\/([^/]+)\/reschedule$/);
     if (req.method === 'PATCH' && bkReschedMatch) {
+      if (!authUser) {
+        return sendJson(res, 401, { error: 'JWT authentication required to reschedule a booking. Please sign in.' });
+      }
       const body = await parseBody(req);
       const bk = db.bookings.find((b) => b.id === bkReschedMatch[1] || b.bookingId === bkReschedMatch[1]);
       if (!bk) return sendJson(res, 404, { error: 'Booking not found.' });
@@ -2151,6 +2551,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && p === '/api/v1/service-requests') {
+      if (!authUser) {
+        return sendJson(res, 401, { error: 'JWT authentication required to submit a service request. Please sign in.' });
+      }
       const body = await parseBody(req);
       const title = String(body.title || '').trim();
       const description = String(body.description || '').trim();
@@ -2228,6 +2631,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '0.0.0.0', () => {
+server.listen(PORT, '0.0.0.0', async () => {
   console.log(`RPM DScheduling Shared Sync API running on http://0.0.0.0:${PORT}`);
+  await initPostgresDualSync(db);
 });

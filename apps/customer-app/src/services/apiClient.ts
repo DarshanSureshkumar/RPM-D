@@ -5,41 +5,120 @@
  */
 
 import { NativeModules } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
+
+const SECURE_JWT_KEY = 'rpm_customer_jwt';
+const SECURE_USER_KEY = 'rpm_customer_session';
+
+function extractHost(raw?: string | null): string | null {
+  if (!raw) return null;
+  const cleaned = String(raw).replace(/^https?:\/\//i, '').replace(/^exp:\/\//i, '');
+  const host = cleaned.split(':')[0]?.split('/')[0]?.trim();
+  if (host && host !== 'localhost' && host !== '127.0.0.1') return host;
+  return null;
+}
 
 function resolveApiBaseUrl(): string {
-  if (process.env.EXPO_PUBLIC_API_BASE_URL) return process.env.EXPO_PUBLIC_API_BASE_URL;
+  // 1. Always prefer live Expo Go / Metro host IP FIRST so Wi-Fi DHCP IP changes never break sync!
   try {
-    const scriptUrl: string | undefined = NativeModules?.SourceCode?.scriptURL;
-    const match = scriptUrl?.match(/^https?:\/\/([^:/]+)/i);
-    if (match && match[1] && match[1] !== 'localhost' && match[1] !== '127.0.0.1') {
-      return `http://${match[1]}:8080`;
-    }
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const Constants = require('expo-constants')?.default;
+    const hostFromExpo =
+      extractHost(Constants?.expoConfig?.hostUri) ||
+      extractHost(Constants?.manifest2?.extra?.expoGo?.debuggerHost) ||
+      extractHost(Constants?.manifest?.debuggerHost);
+    if (hostFromExpo) return `http://${hostFromExpo}:8080`;
   } catch {
-    // Fallback below
+    // Ignore if expo-constants unavailable
   }
-  return 'http://192.168.1.41:8080';
+
+  try {
+    const hostFromScript = extractHost(NativeModules?.SourceCode?.scriptURL);
+    if (hostFromScript) return `http://${hostFromScript}:8080`;
+  } catch {
+    // Ignore
+  }
+
+  if (process.env.EXPO_PUBLIC_API_BASE_URL) return process.env.EXPO_PUBLIC_API_BASE_URL;
+
+  return 'http://192.168.1.40:8080';
 }
 
 const API_BASE_URL = resolveApiBaseUrl();
 
 let customerJwt: string | null = null;
 
-export function setCustomerJwt(token: string | null) {
-  customerJwt = token;
+export function getCustomerJwt(): string | null {
+  return customerJwt;
 }
 
-export async function loginCustomerJwt(email: string, name: string): Promise<string | null> {
+export function setCustomerJwt(token: string | null) {
+  customerJwt = token;
+  if (token) {
+    SecureStore.setItemAsync(SECURE_JWT_KEY, token).catch(() => {});
+  } else {
+    SecureStore.deleteItemAsync(SECURE_JWT_KEY).catch(() => {});
+  }
+}
+
+export async function saveSecureCustomerSession<T>(session: T, token?: string | null): Promise<void> {
+  if (token) {
+    customerJwt = token;
+    await SecureStore.setItemAsync(SECURE_JWT_KEY, token).catch(() => {});
+  }
+  await SecureStore.setItemAsync(SECURE_USER_KEY, JSON.stringify(session)).catch(() => {});
+}
+
+export async function clearSecureCustomerSession(): Promise<void> {
+  customerJwt = null;
+  await SecureStore.deleteItemAsync(SECURE_JWT_KEY).catch(() => {});
+  await SecureStore.deleteItemAsync(SECURE_USER_KEY).catch(() => {});
+}
+
+export async function restoreSecureCustomerSession<T>(): Promise<T | null> {
+  try {
+    const [storedToken, storedUser] = await Promise.all([
+      SecureStore.getItemAsync(SECURE_JWT_KEY),
+      SecureStore.getItemAsync(SECURE_USER_KEY),
+    ]);
+    if (!storedToken || !storedUser) return null;
+
+    customerJwt = storedToken;
+    // Verify JWT live with backend /api/v1/auth/me
+    const res = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${storedToken}`,
+      },
+    });
+    if (res.status === 401) {
+      await clearSecureCustomerSession();
+      return null;
+    }
+    return JSON.parse(storedUser) as T;
+  } catch {
+    // If offline at launch, still allow cached session with stored JWT
+    try {
+      const storedUser = await SecureStore.getItemAsync(SECURE_USER_KEY);
+      return storedUser ? (JSON.parse(storedUser) as T) : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+export async function loginCustomerJwt(email: string, name: string, password?: string): Promise<string | null> {
   try {
     const res = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, name, role: 'CUSTOMER' }),
+      body: JSON.stringify({ email, name, ...(password !== undefined ? { password } : {}), role: 'CUSTOMER' }),
     });
     if (!res.ok) return null;
     const data = await res.json();
     if (data?.accessToken) {
-      customerJwt = data.accessToken;
-      return customerJwt;
+      setCustomerJwt(data.accessToken);
+      return data.accessToken as string;
     }
     return null;
   } catch {
@@ -81,7 +160,7 @@ export async function verifyCustomerOtp(payload: {
   const data = await res.json();
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
   if (data?.accessToken) {
-    customerJwt = data.accessToken;
+    setCustomerJwt(data.accessToken);
   }
   return data as {
     verified: boolean;

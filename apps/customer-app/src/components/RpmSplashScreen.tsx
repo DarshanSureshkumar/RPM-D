@@ -9,7 +9,7 @@ import {
   TouchableWithoutFeedback,
   AccessibilityInfo,
 } from 'react-native';
-import { COLORS } from '../theme';
+import { COLORS, FONTS } from '../theme';
 import { RpmLogo } from './RpmLogo';
 
 interface Props {
@@ -48,7 +48,7 @@ export function RpmSplashScreen({ onFinish }: Props) {
         startX: Math.cos(angle) * spreadX * radiusFactor,
         startY: Math.sin(angle) * spreadY * radiusFactor,
         size: i % 3 === 0 ? 10 : i % 2 === 0 ? 7 : 5,
-        color: i % 2 === 0 ? COLORS.brandPrimary : COLORS.mintLight,
+        color: i % 2 === 0 ? COLORS.accent : COLORS.primary,
       };
     });
   }, [width, height]);
@@ -234,7 +234,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     zIndex: 999,
-    backgroundColor: COLORS.brandDark,
+    backgroundColor: COLORS.black,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
@@ -244,9 +244,9 @@ const styles = StyleSheet.create({
     width: 220,
     height: 220,
     borderRadius: 110,
-    backgroundColor: 'rgba(0, 201, 154, 0.16)',
+    backgroundColor: 'rgba(255, 245, 0, 0.14)',
     borderWidth: 1,
-    borderColor: 'rgba(221, 248, 236, 0.14)',
+    borderColor: 'rgba(17, 128, 255, 0.35)',
   },
   particleLayer: {
     position: 'absolute',
@@ -262,9 +262,9 @@ const styles = StyleSheet.create({
   },
   tagline: {
     marginTop: 18,
+    fontFamily: FONTS.semibold,
     fontSize: 14,
-    fontWeight: '600',
-    color: COLORS.mintLight,
+    color: COLORS.accent,
     letterSpacing: 0.4,
     textAlign: 'center',
   },

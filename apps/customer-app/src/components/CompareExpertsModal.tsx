@@ -9,9 +9,10 @@ import {
   Image,
   ActivityIndicator,
 } from 'react-native';
-import { COLORS, SHADOW } from '../theme';
+import { COLORS, FONTS, RADIUS } from '../theme';
 import { PublicExpert } from '../types/marketplace';
 import { compareExpertsApi } from '../services/apiClient';
+import { AppIcon } from './AppIcon';
 
 interface ComparedExpert {
   id: string;
@@ -224,7 +225,9 @@ export function CompareExpertsModal({
             </View>
           ) : compared.length === 0 ? (
             <View style={styles.centerBox}>
-              <Text style={styles.emptyIcon}>⚖️</Text>
+              <View style={styles.emptyIconCircle}>
+                <AppIcon name="scale" size={24} color={COLORS.black} />
+              </View>
               <Text style={styles.emptyTitle}>No Experts Selected</Text>
               <Text style={styles.emptySub}>
                 Tap "+ Compare" on up to 4 experts from Home or Explore to compare their qualifications, pricing, delivery modes, and next available slots side by side.
@@ -338,55 +341,52 @@ export function CompareExpertsModal({
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(11,31,27,0.55)', justifyContent: 'flex-end' },
+  backdrop: { flex: 1, backgroundColor: COLORS.scrim, justifyContent: 'flex-end' },
   sheet: {
-    backgroundColor: COLORS.mintBg,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderTopWidth: 4,
-    borderTopColor: COLORS.brandPrimary,
-    padding: 18,
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: RADIUS.dialog,
+    borderTopRightRadius: RADIUS.dialog,
+    padding: 24,
     maxHeight: '90%',
-    ...SHADOW.floating,
   },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  title: { fontSize: 17, fontWeight: '800', color: COLORS.brandDark },
-  subtitle: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2 },
-  closeBtn: { backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.mintBorder, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 },
-  closeText: { fontSize: 12, fontWeight: '700', color: COLORS.brandDark },
-  centerBox: { alignItems: 'center', paddingVertical: 32, paddingHorizontal: 16, gap: 10 },
-  emptyIcon: { fontSize: 34 },
-  emptyTitle: { fontSize: 16, fontWeight: '800', color: COLORS.brandDark },
-  emptySub: { fontSize: 12, color: COLORS.textSecondary, textAlign: 'center', lineHeight: 18 },
-  errorBox: { backgroundColor: COLORS.redBg, borderRadius: 12, padding: 12, marginVertical: 12 },
-  errorText: { fontSize: 12, fontWeight: '700', color: COLORS.redText },
-  replaceBox: { backgroundColor: COLORS.white, borderRadius: 14, borderWidth: 1, borderColor: COLORS.mintBorder, padding: 12, marginBottom: 12, gap: 8 },
-  replaceTitle: { fontSize: 12, fontWeight: '800', color: COLORS.brandDark },
-  replaceChip: { backgroundColor: COLORS.mintLight, borderWidth: 1, borderColor: COLORS.mintBorder, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 6, marginRight: 8 },
-  replaceChipText: { fontSize: 12, fontWeight: '700', color: COLORS.brandDark },
-  cancelLink: { fontSize: 11, fontWeight: '700', color: COLORS.redText, marginTop: 2 },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
+  title: { fontFamily: FONTS.extrabold, fontSize: 20, color: COLORS.black },
+  subtitle: { fontFamily: FONTS.medium, fontSize: 13, color: COLORS.textSecondary, marginTop: 2 },
+  closeBtn: { backgroundColor: COLORS.surface, borderRadius: RADIUS.pill, paddingHorizontal: 16, minHeight: 40, justifyContent: 'center' },
+  closeText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.black },
+  centerBox: { alignItems: 'center', paddingVertical: 28, paddingHorizontal: 16, gap: 10 },
+  emptyIconCircle: { width: 56, height: 56, borderRadius: 28, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center' },
+  emptyTitle: { fontFamily: FONTS.extrabold, fontSize: 18, color: COLORS.black },
+  emptySub: { fontFamily: FONTS.regular, fontSize: 13, color: COLORS.textSecondary, textAlign: 'center', lineHeight: 19 },
+  errorBox: { backgroundColor: COLORS.redBg, borderRadius: RADIUS.listItem, padding: 12, marginVertical: 12 },
+  errorText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.destructive },
+  replaceBox: { backgroundColor: COLORS.surface, borderRadius: RADIUS.listItem, padding: 12, marginBottom: 12, gap: 8 },
+  replaceTitle: { fontFamily: FONTS.extrabold, fontSize: 12, color: COLORS.black },
+  replaceChip: { backgroundColor: COLORS.accent, borderRadius: RADIUS.pill, paddingHorizontal: 14, minHeight: 36, justifyContent: 'center', marginRight: 8 },
+  replaceChipText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.black },
+  cancelLink: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.destructive, marginTop: 2 },
   matrixRow: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: COLORS.border, backgroundColor: COLORS.white },
-  matrixRowAlt: { backgroundColor: '#F9FDFA' },
-  labelCol: { width: 106, padding: 10, justifyContent: 'center', borderRightWidth: 1, borderRightColor: COLORS.border, backgroundColor: COLORS.mintLight },
-  labelColHead: { fontSize: 11, fontWeight: '800', color: COLORS.brandDark },
-  rowLabel: { fontSize: 11, fontWeight: '800', color: COLORS.brandDark },
+  matrixRowAlt: { backgroundColor: COLORS.surface },
+  labelCol: { width: 106, padding: 10, justifyContent: 'center', borderRightWidth: 1, borderRightColor: COLORS.border, backgroundColor: COLORS.accent },
+  labelColHead: { fontFamily: FONTS.extrabold, fontSize: 11, color: COLORS.black },
+  rowLabel: { fontFamily: FONTS.extrabold, fontSize: 11, color: COLORS.black },
   expertColHeader: { width: 168, padding: 12, alignItems: 'center', borderRightWidth: 1, borderRightColor: COLORS.border, gap: 4 },
   valueCol: { width: 168, padding: 10, justifyContent: 'center', borderRightWidth: 1, borderRightColor: COLORS.border },
-  avatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: COLORS.brandDark, alignItems: 'center', justifyContent: 'center' },
-  avatarImg: { width: 46, height: 46, borderRadius: 23, borderWidth: 2, borderColor: COLORS.brandPrimary },
-  avatarText: { color: COLORS.brandPrimary, fontWeight: '800', fontSize: 14 },
-  expName: { fontSize: 13, fontWeight: '800', color: COLORS.textPrimary, textAlign: 'center' },
-  expTitle: { fontSize: 10, color: COLORS.textSecondary, textAlign: 'center' },
+  avatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: COLORS.black, alignItems: 'center', justifyContent: 'center' },
+  avatarImg: { width: 46, height: 46, borderRadius: 23, borderWidth: 2, borderColor: COLORS.accent },
+  avatarText: { fontFamily: FONTS.extrabold, color: COLORS.accent, fontSize: 14 },
+  expName: { fontFamily: FONTS.extrabold, fontSize: 13, color: COLORS.black, textAlign: 'center' },
+  expTitle: { fontFamily: FONTS.medium, fontSize: 11, color: COLORS.textSecondary, textAlign: 'center' },
   miniActionRow: { flexDirection: 'row', gap: 6, marginTop: 4 },
-  miniBtn: { borderWidth: 1, borderColor: COLORS.mintBorder, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
-  miniBtnText: { fontSize: 10, fontWeight: '700', color: COLORS.brandDark },
-  cellText: { fontSize: 11, color: COLORS.textPrimary, lineHeight: 16 },
-  diffHighlight: { fontWeight: '800', color: COLORS.brandSecondary },
-  verifiedPill: { backgroundColor: COLORS.mintLight, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 3, alignSelf: 'flex-start' },
-  verifiedPillText: { fontSize: 10, fontWeight: '800', color: COLORS.brandDark },
-  primaryBtn: { backgroundColor: COLORS.brandPrimary, borderRadius: 14, paddingHorizontal: 20, paddingVertical: 11, marginTop: 6 },
-  primaryBtnSm: { backgroundColor: COLORS.brandPrimary, borderRadius: 10, paddingVertical: 8, alignItems: 'center' },
-  primaryBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.brandDark },
-  outlineBtn: { borderWidth: 1.5, borderColor: COLORS.mintBorder, borderRadius: 10, paddingVertical: 7, alignItems: 'center' },
-  outlineBtnText: { fontSize: 11, fontWeight: '700', color: COLORS.brandDark },
+  miniBtn: { backgroundColor: COLORS.surface, borderRadius: RADIUS.pill, paddingHorizontal: 10, paddingVertical: 5 },
+  miniBtnText: { fontFamily: FONTS.bold, fontSize: 10, color: COLORS.black },
+  cellText: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.black, lineHeight: 16 },
+  diffHighlight: { fontFamily: FONTS.extrabold, color: COLORS.primary },
+  verifiedPill: { backgroundColor: COLORS.accent, borderRadius: RADIUS.pill, paddingHorizontal: 9, paddingVertical: 4, alignSelf: 'flex-start' },
+  verifiedPillText: { fontFamily: FONTS.bold, fontSize: 10, color: COLORS.black },
+  primaryBtn: { width: '100%', height: 52, backgroundColor: COLORS.primary, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
+  primaryBtnSm: { backgroundColor: COLORS.primary, borderRadius: RADIUS.pill, minHeight: 40, justifyContent: 'center', alignItems: 'center' },
+  primaryBtnText: { fontFamily: FONTS.bold, fontSize: 13, color: COLORS.white },
+  outlineBtn: { backgroundColor: COLORS.surface, borderRadius: RADIUS.pill, minHeight: 40, justifyContent: 'center', alignItems: 'center' },
+  outlineBtnText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.black },
 });

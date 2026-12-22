@@ -355,6 +355,9 @@ export interface VerificationDocumentItem {
   label: string;
   fileName: string;
   mimeType?: string;
+  sizeBytes?: number;
+  sha256?: string;
+  secureUrl?: string;
   kind: 'photo' | 'document';
   previewUrl: string;
   uploadedAt: string;

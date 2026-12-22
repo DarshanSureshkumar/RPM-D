@@ -1,11 +1,27 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Eye, CheckCircle2, AlertTriangle, XCircle, Star, ShieldAlert, FileText, Image as ImageIcon, GraduationCap, ExternalLink, Download } from 'lucide-react';
+import { Eye, CheckCircle2, AlertTriangle, XCircle, Star, ShieldAlert, FileText, Image as ImageIcon, GraduationCap, ExternalLink, Download, ShieldCheck } from 'lucide-react';
 import { useAdmin } from '../context/AdminContext';
+import { apiConfig } from '../services/apiClient';
 import type { Customer, Provider, VerificationDocumentItem } from '../types/admin';
 import { PageHeader, StatusBadge, DataTable, type ColumnDef, DetailDrawer, Modal } from '../components/ui/AdminUI';
 
 function isPdfDataUrl(doc: VerificationDocumentItem): boolean {
-  return doc.previewUrl.startsWith('data:application/pdf') || doc.mimeType === 'application/pdf';
+  return (
+    doc.previewUrl.startsWith('data:application/pdf') ||
+    doc.mimeType === 'application/pdf' ||
+    doc.fileName.toLowerCase().endsWith('.pdf')
+  );
+}
+
+function isSecureApiUrl(url?: string): boolean {
+  return Boolean(url && url.startsWith('/api/v1/providers/'));
+}
+
+function formatBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 function dataUrlToBlobUrl(dataUrl: string): string | null {
@@ -199,21 +215,106 @@ export function ProviderVerificationPage() {
   const [targetId, setTargetId] = useState<string | null>(null);
   const [previewDoc, setPreviewDoc] = useState<VerificationDocumentItem | null>(null);
   const [reason, setReason] = useState('');
+  const [secureBlobMap, setSecureBlobMap] = useState<Record<string, string>>({});
+  const [thumbBlobMap, setThumbBlobMap] = useState<Record<string, string>>({});
 
   const target = targetId ? providers.find((p) => p.id === targetId) || null : null;
-  const targetDocs = target ? getProviderVerificationDocs(target) : [];
+  const targetDocs = useMemo(() => (target ? getProviderVerificationDocs(target) : []), [target]);
   const setTarget = (p: Provider | null) => setTargetId(p ? p.id : null);
+
+  // Fetch authenticated avatar thumbnails for JWT-protected profilePhotoUrl values in the table
+  useEffect(() => {
+    let cancelled = false;
+    const createdUrls: string[] = [];
+    const token = localStorage.getItem('rpm_admin_jwt');
+    const protectedProvs = providers.filter((p) => isSecureApiUrl(p.profilePhotoUrl));
+    if (protectedProvs.length === 0) {
+      setThumbBlobMap({});
+      return;
+    }
+
+    (async () => {
+      const nextMap: Record<string, string> = {};
+      for (const p of protectedProvs) {
+        try {
+          const res = await fetch(`${apiConfig.baseUrl}${p.profilePhotoUrl}`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          });
+          if (!res.ok) continue;
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          createdUrls.push(url);
+          nextMap[p.id] = url;
+        } catch {
+          // Ignore individual fetch failure
+        }
+      }
+      if (!cancelled) setThumbBlobMap(nextMap);
+    })();
+
+    return () => {
+      cancelled = true;
+      for (const u of createdUrls) URL.revokeObjectURL(u);
+    };
+  }, [providers]);
+
+  // Fetch authenticated binary blobs from /api/v1/providers/:id/documents/:docId using Admin JWT
+  useEffect(() => {
+    if (!target) {
+      setSecureBlobMap({});
+      return;
+    }
+    let cancelled = false;
+    const createdUrls: string[] = [];
+    const token = localStorage.getItem('rpm_admin_jwt');
+
+    (async () => {
+      const nextMap: Record<string, string> = {};
+      for (const doc of targetDocs) {
+        const apiPath = doc.secureUrl || (isSecureApiUrl(doc.previewUrl) ? doc.previewUrl : null);
+        if (!apiPath) continue;
+        try {
+          const res = await fetch(`${apiConfig.baseUrl}${apiPath}`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+          });
+          if (!res.ok) continue;
+          const blob = await res.blob();
+          const blobUrl = URL.createObjectURL(blob);
+          createdUrls.push(blobUrl);
+          nextMap[doc.id] = blobUrl;
+        } catch {
+          // Ignore individual fetch failure
+        }
+      }
+      if (!cancelled) setSecureBlobMap(nextMap);
+    })();
+
+    return () => {
+      cancelled = true;
+      for (const u of createdUrls) URL.revokeObjectURL(u);
+    };
+  }, [target, targetDocs]);
+
+  const getResolvedDocUrl = (doc: VerificationDocumentItem): string => {
+    if (secureBlobMap[doc.id]) return secureBlobMap[doc.id];
+    if (doc.previewUrl.startsWith('data:')) return doc.previewUrl;
+    return buildFallbackPreview(doc.label.toUpperCase(), doc.fileName, doc.kind === 'photo' ? 'LOADING' : 'PROTECTED', doc.kind === 'photo');
+  };
 
   const previewPdfBlobUrl = useMemo(() => {
     if (!previewDoc || !isPdfDataUrl(previewDoc)) return null;
-    return dataUrlToBlobUrl(previewDoc.previewUrl);
-  }, [previewDoc]);
+    if (secureBlobMap[previewDoc.id]) return secureBlobMap[previewDoc.id];
+    if (previewDoc.previewUrl.startsWith('data:')) return dataUrlToBlobUrl(previewDoc.previewUrl);
+    return null;
+  }, [previewDoc, secureBlobMap]);
 
   useEffect(() => {
     return () => {
-      if (previewPdfBlobUrl) URL.revokeObjectURL(previewPdfBlobUrl);
+      if (previewPdfBlobUrl && previewDoc && !secureBlobMap[previewDoc.id]) {
+        URL.revokeObjectURL(previewPdfBlobUrl);
+      }
     };
-  }, [previewPdfBlobUrl]);
+  }, [previewPdfBlobUrl, previewDoc, secureBlobMap]);
 
   const columns: ColumnDef<Provider>[] = [
     {
@@ -221,7 +322,10 @@ export function ProviderVerificationPage() {
       header: 'Applicant & Category',
       render: (r) => {
         const docs = getProviderVerificationDocs(r);
-        const photo = r.profilePhotoUrl || docs.find((d) => d.kind === 'photo')?.previewUrl;
+        const rawPhoto = r.profilePhotoUrl || docs.find((d) => d.kind === 'photo')?.previewUrl;
+        const photo = isSecureApiUrl(rawPhoto)
+          ? thumbBlobMap[r.id] || buildFallbackPreview(r.name, r.category, 'PHOTO', true)
+          : rawPhoto;
         return (
           <div className="flex items-center gap-2.5">
             {photo && <img src={photo} alt={r.name} className="h-9 w-9 rounded-lg border border-emerald-200 object-cover shrink-0" />}
@@ -273,16 +377,25 @@ export function ProviderVerificationPage() {
           <div className="space-y-3 text-xs">
             {/* Expert Photo + Educational Qualification Summary */}
             <div className="flex items-start gap-3 rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/40 p-3">
-              <img
-                src={target.profilePhotoUrl || targetDocs.find((d) => d.kind === 'photo')?.previewUrl}
-                alt={target.name}
-                onClick={() => {
-                  const photoDoc = targetDocs.find((d) => d.kind === 'photo');
-                  if (photoDoc) setPreviewDoc(photoDoc);
-                }}
-                className="h-16 w-20 shrink-0 rounded-lg border border-emerald-200 object-cover cursor-pointer"
-                title="Click to enlarge photo"
-              />
+              {(() => {
+                const photoDoc = targetDocs.find((d) => d.kind === 'photo');
+                const resolvedPhoto = photoDoc
+                  ? getResolvedDocUrl(photoDoc)
+                  : target.profilePhotoUrl && target.profilePhotoUrl.startsWith('data:')
+                    ? target.profilePhotoUrl
+                    : buildFallbackPreview(target.name, target.category, 'PHOTO', true);
+                return (
+                  <img
+                    src={resolvedPhoto}
+                    alt={target.name}
+                    onClick={() => {
+                      if (photoDoc) setPreviewDoc(photoDoc);
+                    }}
+                    className="h-16 w-20 shrink-0 rounded-lg border border-emerald-200 object-cover cursor-pointer"
+                    title="Click to enlarge photo"
+                  />
+                );
+              })()}
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center gap-1.5 font-bold text-emerald-950 dark:text-emerald-100">
                   <GraduationCap className="h-3.5 w-3.5 text-emerald-700" />
@@ -332,7 +445,7 @@ export function ProviderVerificationPage() {
                           </div>
                         ) : (
                           <img
-                            src={doc.previewUrl}
+                            src={getResolvedDocUrl(doc)}
                             alt={doc.label}
                             className="h-28 w-full object-cover"
                           />
@@ -347,8 +460,13 @@ export function ProviderVerificationPage() {
                               <FileText className="h-3 w-3 shrink-0 text-emerald-700" />
                             )}
                             <span className="truncate">{doc.label}</span>
+                            {doc.secureUrl && <span title="Secure JWT-protected file"><ShieldCheck className="h-3 w-3 shrink-0 text-emerald-600" /></span>}
                           </div>
-                          <div className="truncate text-[10px] text-slate-500">{doc.fileName} • {doc.uploadedAt}</div>
+                          <div className="truncate text-[10px] text-slate-500">
+                            {doc.fileName}
+                            {doc.sizeBytes ? ` • ${formatBytes(doc.sizeBytes)}` : ''}
+                            {` • ${doc.uploadedAt}`}
+                          </div>
                         </div>
                         <button
                           type="button"
@@ -364,15 +482,56 @@ export function ProviderVerificationPage() {
               </div>
             </div>
 
-            <textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Mandatory reviewer reason / remarks (logged to Activity Logs)..." className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-3" />
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-slate-600 dark:text-slate-300">Current Status:</span>
+                <StatusBadge status={target.verificationStatus} />
+                <StatusBadge status={target.accountStatus} />
+              </div>
+              {target.verificationStatus === 'Rejected' && (
+                <span className="text-[11px] font-medium text-amber-700">Rejected experts must be moved to Under Review or Request Info before Approval.</span>
+              )}
+            </div>
+
+            {Array.isArray(target.verificationHistory) && target.verificationHistory.length > 0 && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2">
+                <div className="font-bold text-slate-800 dark:text-slate-100">Decision History ({target.verificationHistory.length})</div>
+                <div className="max-h-32 space-y-1.5 overflow-y-auto pr-1">
+                  {target.verificationHistory.map((h: any, idx: number) => (
+                    <div key={h.id || idx} className="rounded-lg bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-[11px]">
+                      <div className="flex items-center justify-between gap-2 font-semibold text-slate-800 dark:text-slate-100">
+                        <span>{h.fromStatus ? `${h.fromStatus} → ${h.decision}` : h.decision}</span>
+                        <span className="text-[10px] text-slate-500">{h.timestamp ? new Date(h.timestamp).toLocaleString() : h.date}</span>
+                      </div>
+                      <div className="text-slate-600 dark:text-slate-300">By {h.reviewer}{h.adminId ? ` (${h.adminId})` : ''}</div>
+                      {h.reason && <div className="text-slate-500 dark:text-slate-400">Reason: {h.reason}</div>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Mandatory reviewer reason / remarks (saved with admin identity & timestamp)..." className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-3" />
             <div className="flex flex-wrap gap-2">
-              <button disabled={!reason.trim()} onClick={() => { verifyProvider(target.id, 'Approved', reason.trim()); setTarget(null); }} className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-800 py-2 font-semibold text-white disabled:opacity-40 cursor-pointer">
+              <button
+                disabled={!reason.trim() || target.verificationStatus === 'Approved' || target.verificationStatus === 'Rejected' || target.accountStatus !== 'Active'}
+                onClick={() => { verifyProvider(target.id, 'Approved', reason.trim()); setTarget(null); }}
+                className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-800 py-2 font-semibold text-white disabled:opacity-40 cursor-pointer"
+              >
                 <CheckCircle2 className="h-3.5 w-3.5" /> Approve
               </button>
-              <button disabled={!reason.trim()} onClick={() => { verifyProvider(target.id, 'Correction Required', reason.trim()); setTarget(null); }} className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-amber-100 py-2 font-semibold text-amber-900 disabled:opacity-40 cursor-pointer">
-                <AlertTriangle className="h-3.5 w-3.5" /> Request Correction
+              <button
+                disabled={!reason.trim() || target.verificationStatus === 'Correction Required'}
+                onClick={() => { verifyProvider(target.id, 'Correction Required', reason.trim()); setTarget(null); }}
+                className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-amber-100 py-2 font-semibold text-amber-900 disabled:opacity-40 cursor-pointer"
+              >
+                <AlertTriangle className="h-3.5 w-3.5" /> Request Info
               </button>
-              <button disabled={!reason.trim()} onClick={() => { verifyProvider(target.id, 'Rejected', reason.trim()); setTarget(null); }} className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-rose-600 py-2 font-semibold text-white disabled:opacity-40 cursor-pointer">
+              <button
+                disabled={!reason.trim() || target.verificationStatus === 'Rejected'}
+                onClick={() => { verifyProvider(target.id, 'Rejected', reason.trim()); setTarget(null); }}
+                className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-rose-600 py-2 font-semibold text-white disabled:opacity-40 cursor-pointer"
+              >
                 <XCircle className="h-3.5 w-3.5" /> Reject
               </button>
             </div>
@@ -397,7 +556,7 @@ export function ProviderVerificationPage() {
               />
             ) : (
               <img
-                src={previewDoc.previewUrl}
+                src={getResolvedDocUrl(previewDoc)}
                 alt={previewDoc.label}
                 className="w-full max-h-[65vh] rounded-xl border border-slate-200 object-contain bg-slate-50"
               />

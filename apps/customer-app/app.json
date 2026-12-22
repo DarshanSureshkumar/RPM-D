@@ -23,7 +23,9 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "./plugins/withCleartextTraffic"
+      "./plugins/withCleartextTraffic",
+      "expo-secure-store",
+      "expo-font"
     ],
     "extra": {
       "eas": {

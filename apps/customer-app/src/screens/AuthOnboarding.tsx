@@ -9,10 +9,11 @@ import {
   Alert,
   ActivityIndicator,
 } from 'react-native';
-import { COLORS } from '../theme';
+import { COLORS, FONTS, RADIUS, SPACING } from '../theme';
 import { CHENNAI_LOCALITIES } from '../data/marketplaceData';
 import { requestCustomerOtp, verifyCustomerOtp } from '../services/apiClient';
 import { RpmLogo } from '../components/RpmLogo';
+import { AppIcon } from '../components/AppIcon';
 
 type Stage = 'splash' | 'onboarding' | 'setup' | 'phone-auth' | 'otp-verify' | 'login' | 'register' | 'forgot';
 
@@ -44,6 +45,7 @@ export function AuthOnboarding({ onAuthenticated }: Props) {
   const [slide, setSlide] = useState(0);
   const [language, setLanguage] = useState<'English' | 'தமிழ் (Tamil)'>('English');
   const [selectedLocId, setSelectedLocId] = useState(CHENNAI_LOCALITIES[0].id);
+  const [focusedField, setFocusedField] = useState<string | null>(null);
 
   // Phone OTP State (no hardcoded OTP in frontend — validated strictly by backend)
   const [countryCode, setCountryCode] = useState('+91');
@@ -129,7 +131,6 @@ export function AuthOnboarding({ onAuthenticated }: Props) {
     const digitsOnly = value.replace(/[^\d]/g, '');
     setOtpError('');
 
-    // Support pasting all 5 digits at once
     if (digitsOnly.length > 1) {
       const next = ['', '', '', '', ''];
       for (let i = 0; i < 5; i += 1) {
@@ -213,17 +214,31 @@ export function AuthOnboarding({ onAuthenticated }: Props) {
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      {/* Header Block */}
       <View style={styles.topBar}>
-        <RpmLogo variant="light" subtitle="SERVICES MARKETPLACE" />
+        <RpmLogo variant="dark" subtitle="SERVICES MARKETPLACE" />
         <TouchableOpacity style={styles.demoBtn} onPress={completeDemoAuth}>
           <Text style={styles.demoBtnText}>Demo Login</Text>
         </TouchableOpacity>
+      </View>
+
+      {/* Playful Yellow Accent Hero Strip */}
+      <View style={styles.yellowBlock}>
+        <View style={styles.yellowIconCircle}>
+          <AppIcon name="shield" size={20} color={COLORS.white} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.yellowTitle}>VERIFIED EXPERTS</Text>
+          <Text style={styles.yellowSub}>{chosenLoc.locality}, {chosenLoc.city}</Text>
+        </View>
+        <Text style={styles.bigStat}>01</Text>
       </View>
 
       {/* PHONE NUMBER SMS OTP LOGIN / REGISTRATION SCREEN */}
       {stage === 'phone-auth' && (
         <View style={styles.card}>
           <View style={styles.pill}>
+            <AppIcon name="phone" size={16} color={COLORS.black} />
             <Text style={styles.pillText}>SMS OTP Authentication</Text>
           </View>
           <Text style={styles.h1}>Login or Sign Up</Text>
@@ -255,8 +270,10 @@ export function AuthOnboarding({ onAuthenticated }: Props) {
               <Text style={styles.ccText}>{countryCode}</Text>
             </View>
             <TextInput
-              style={[styles.input, { flex: 1 }]}
+              style={[styles.input, { flex: 1 }, focusedField === 'mobile' && styles.inputFocused]}
               value={mobileNumber}
+              onFocus={() => setFocusedField('mobile')}
+              onBlur={() => setFocusedField(null)}
               onChangeText={(txt) => {
                 setMobileNumber(txt.replace(/[^\d]/g, '').slice(0, 10));
                 setOtpError('');
@@ -264,15 +281,19 @@ export function AuthOnboarding({ onAuthenticated }: Props) {
               keyboardType="number-pad"
               maxLength={10}
               placeholder="9840122104"
+              placeholderTextColor={COLORS.textMuted}
             />
           </View>
 
           <Text style={styles.label}>Full Name (Optional for New Customers)</Text>
           <TextInput
-            style={styles.input}
+            style={[styles.input, focusedField === 'name' && styles.inputFocused]}
             value={name}
+            onFocus={() => setFocusedField('name')}
+            onBlur={() => setFocusedField(null)}
             onChangeText={setName}
             placeholder="e.g., Karthik Subramanian"
+            placeholderTextColor={COLORS.textMuted}
           />
 
           {otpError ? (
@@ -294,10 +315,12 @@ export function AuthOnboarding({ onAuthenticated }: Props) {
           </TouchableOpacity>
 
           <View style={styles.altRow}>
-            <TouchableOpacity onPress={() => setStage('setup')}>
+            <TouchableOpacity style={styles.altTouch} onPress={() => setStage('setup')}>
+              <AppIcon name="pin" size={16} color={COLORS.primary} />
               <Text style={styles.link}>Language & Locality</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => setStage('login')}>
+            <TouchableOpacity style={styles.altTouch} onPress={() => setStage('login')}>
+              <AppIcon name="mail" size={16} color={COLORS.primary} />
               <Text style={styles.link}>Email Login</Text>
             </TouchableOpacity>
           </View>
@@ -308,12 +331,13 @@ export function AuthOnboarding({ onAuthenticated }: Props) {
       {stage === 'otp-verify' && (
         <View style={styles.card}>
           <View style={styles.pill}>
+            <AppIcon name="shield" size={16} color={COLORS.black} />
             <Text style={styles.pillText}>Step 2 of 2 • Verify Mobile</Text>
           </View>
           <Text style={styles.h1}>Enter 5-Digit OTP</Text>
           <Text style={styles.subtitle}>
             We sent a 5-digit verification code to{' '}
-            <Text style={{ fontWeight: '800', color: COLORS.brandDark }}>
+            <Text style={{ fontFamily: FONTS.extrabold, color: COLORS.black }}>
               {countryCode} {mobileNumber}
             </Text>
           </Text>
@@ -326,12 +350,18 @@ export function AuthOnboarding({ onAuthenticated }: Props) {
                   otpRefs.current[idx] = el;
                 }}
                 value={digit}
+                onFocus={() => setFocusedField(`otp-${idx}`)}
+                onBlur={() => setFocusedField(null)}
                 onChangeText={(val) => handleOtpChange(idx, val)}
                 onKeyPress={({ nativeEvent }) => handleOtpKeyPress(idx, nativeEvent.key)}
                 keyboardType="number-pad"
                 maxLength={5}
                 textAlign="center"
-                style={[styles.otpBox, digit ? styles.otpBoxFilled : null]}
+                style={[
+                  styles.otpBox,
+                  digit ? styles.otpBoxFilled : null,
+                  focusedField === `otp-${idx}` && styles.inputFocused,
+                ]}
               />
             ))}
           </View>
@@ -361,12 +391,13 @@ export function AuthOnboarding({ onAuthenticated }: Props) {
           </TouchableOpacity>
 
           <View style={styles.altRow}>
-            <TouchableOpacity onPress={handleResendOtp} disabled={resendCooldown > 0 || otpLoading}>
+            <TouchableOpacity style={styles.altTouch} onPress={handleResendOtp} disabled={resendCooldown > 0 || otpLoading}>
               <Text style={[styles.link, resendCooldown > 0 && { color: COLORS.textMuted }]}>
                 {resendCooldown > 0 ? `Resend OTP in ${resendCooldown}s` : 'Resend OTP'}
               </Text>
             </TouchableOpacity>
             <TouchableOpacity
+              style={styles.altTouch}
               onPress={() => {
                 setOtpDigits(['', '', '', '', '']);
                 setOtpError('');
@@ -445,9 +476,23 @@ export function AuthOnboarding({ onAuthenticated }: Props) {
         <View style={styles.card}>
           <Text style={styles.h1}>Email Login</Text>
           <Text style={styles.label}>Email</Text>
-          <TextInput style={styles.input} value={email} onChangeText={setEmail} autoCapitalize="none" />
+          <TextInput
+            style={[styles.input, focusedField === 'email' && styles.inputFocused]}
+            value={email}
+            onFocus={() => setFocusedField('email')}
+            onBlur={() => setFocusedField(null)}
+            onChangeText={setEmail}
+            autoCapitalize="none"
+          />
           <Text style={styles.label}>Password</Text>
-          <TextInput style={styles.input} value={password} onChangeText={setPassword} secureTextEntry />
+          <TextInput
+            style={[styles.input, focusedField === 'pwd' && styles.inputFocused]}
+            value={password}
+            onFocus={() => setFocusedField('pwd')}
+            onBlur={() => setFocusedField(null)}
+            onChangeText={setPassword}
+            secureTextEntry
+          />
           <TouchableOpacity style={styles.primaryBtn} onPress={handleEmailLogin}>
             <Text style={styles.primaryBtnText}>Login</Text>
           </TouchableOpacity>
@@ -461,45 +506,251 @@ export function AuthOnboarding({ onAuthenticated }: Props) {
 }
 
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, backgroundColor: COLORS.mintBg, padding: 20, justifyContent: 'center' },
-  topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  logoBadge: { width: 40, height: 40, borderRadius: 13, backgroundColor: COLORS.brandDark, alignItems: 'center', justifyContent: 'center' },
-  logoText: { color: COLORS.brandPrimary, fontWeight: '900', fontSize: 15 },
-  brandTitle: { fontSize: 17, fontWeight: '800', color: COLORS.brandDark },
-  brandSub: { fontSize: 10, fontWeight: '700', color: COLORS.brandSecondary, letterSpacing: 0.7 },
-  demoBtn: { backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.mintBorder, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12 },
-  demoBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.brandDark },
-  card: { backgroundColor: COLORS.white, borderRadius: 24, padding: 22, borderWidth: 1, borderColor: COLORS.border },
-  pill: { alignSelf: 'center', backgroundColor: COLORS.mintLight, paddingHorizontal: 13, paddingVertical: 5, borderRadius: 99, marginBottom: 10, borderWidth: 1, borderColor: COLORS.mintBorder },
-  pillText: { fontSize: 11, fontWeight: '800', color: COLORS.brandDark },
-  h1: { fontSize: 21, fontWeight: '800', color: COLORS.textPrimary, textAlign: 'center', marginBottom: 6 },
-  subtitle: { fontSize: 12, lineHeight: 18, color: COLORS.textSecondary, textAlign: 'center', marginBottom: 14 },
-  label: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary, marginTop: 8, marginBottom: 4 },
-  input: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, backgroundColor: COLORS.surfaceBg, color: COLORS.textPrimary },
-  phoneInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  ccBox: { borderWidth: 1, borderColor: COLORS.mintBorder, backgroundColor: COLORS.mintLight, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11 },
-  ccText: { fontSize: 14, fontWeight: '800', color: COLORS.brandDark },
-  otpRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginVertical: 14 },
-  otpBox: { flex: 1, height: 52, borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 12, fontSize: 20, fontWeight: '800', color: COLORS.brandDark, backgroundColor: COLORS.surfaceBg },
-  otpBoxFilled: { borderColor: COLORS.brandPrimary, backgroundColor: COLORS.mintLight },
-  errorBox: { marginTop: 10, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', borderRadius: 10, padding: 10 },
-  errorText: { fontSize: 12, fontWeight: '600', color: COLORS.redText },
-  successBox: { marginTop: 10, backgroundColor: COLORS.mintLight, borderWidth: 1, borderColor: COLORS.mintBorder, borderRadius: 10, padding: 10 },
-  successText: { fontSize: 12, fontWeight: '700', color: COLORS.brandPrimary },
-  primaryBtn: { backgroundColor: COLORS.brandPrimary, borderRadius: 16, paddingVertical: 15, alignItems: 'center', marginTop: 16 },
-  primaryBtnText: { color: COLORS.brandDark, fontSize: 14, fontWeight: '800' },
-  secondaryBtn: { borderWidth: 1.5, borderColor: COLORS.mintBorder, borderRadius: 16, paddingVertical: 13, alignItems: 'center', marginTop: 10 },
-  secondaryBtnText: { color: COLORS.brandDark, fontSize: 13, fontWeight: '700' },
-  altRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 },
-  link: { fontSize: 12, fontWeight: '700', color: COLORS.brandSecondary },
+  container: {
+    flexGrow: 1,
+    backgroundColor: COLORS.black,
+    padding: SPACING.lg,
+    gap: SPACING.blockGap,
+    justifyContent: 'center',
+  },
+  topBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: COLORS.black,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.sm,
+    marginBottom: SPACING.xs,
+  },
+  demoBtn: {
+    backgroundColor: COLORS.accent,
+    paddingHorizontal: 16,
+    minHeight: 48,
+    justifyContent: 'center',
+    borderRadius: RADIUS.pill,
+  },
+  demoBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    color: COLORS.black,
+  },
+  yellowBlock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: COLORS.accent,
+    borderRadius: RADIUS.card,
+    padding: 18,
+  },
+  yellowIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: COLORS.black,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  yellowTitle: {
+    fontFamily: FONTS.extrabold,
+    fontSize: 12,
+    letterSpacing: 0.6,
+    color: COLORS.black,
+  },
+  yellowSub: {
+    fontFamily: FONTS.semibold,
+    fontSize: 14,
+    color: COLORS.black,
+    marginTop: 2,
+  },
+  bigStat: {
+    fontFamily: FONTS.extrabold,
+    fontSize: 48,
+    lineHeight: 50,
+    color: COLORS.black,
+  },
+  card: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.card,
+    padding: 24,
+  },
+  pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'center',
+    backgroundColor: COLORS.accent,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    marginBottom: 12,
+  },
+  pillText: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.black,
+  },
+  h1: {
+    fontFamily: FONTS.extrabold,
+    fontSize: 24,
+    color: COLORS.black,
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  subtitle: {
+    fontFamily: FONTS.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  label: {
+    fontFamily: FONTS.bold,
+    fontSize: 12,
+    color: COLORS.black,
+    marginTop: 10,
+    marginBottom: 6,
+  },
+  input: {
+    height: 52,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    borderRadius: RADIUS.input,
+    paddingHorizontal: 16,
+    fontFamily: FONTS.medium,
+    fontSize: 14,
+    backgroundColor: COLORS.surface,
+    color: COLORS.black,
+  },
+  inputFocused: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.white,
+  },
+  phoneInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  ccBox: {
+    height: 52,
+    justifyContent: 'center',
+    backgroundColor: COLORS.accent,
+    borderRadius: RADIUS.input,
+    paddingHorizontal: 14,
+  },
+  ccText: {
+    fontFamily: FONTS.extrabold,
+    fontSize: 14,
+    color: COLORS.black,
+  },
+  otpRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginVertical: 14,
+  },
+  otpBox: {
+    flex: 1,
+    height: 52,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    borderRadius: RADIUS.input,
+    fontFamily: FONTS.extrabold,
+    fontSize: 20,
+    color: COLORS.black,
+    backgroundColor: COLORS.surface,
+  },
+  otpBoxFilled: {
+    borderColor: COLORS.black,
+    backgroundColor: COLORS.accent,
+  },
+  errorBox: {
+    marginTop: 12,
+    backgroundColor: COLORS.redBg,
+    borderRadius: RADIUS.listItem,
+    padding: 12,
+  },
+  errorText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 13,
+    color: COLORS.destructive,
+  },
+  successBox: {
+    marginTop: 12,
+    backgroundColor: COLORS.accent,
+    borderRadius: RADIUS.listItem,
+    padding: 12,
+  },
+  successText: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    color: COLORS.black,
+  },
+  primaryBtn: {
+    height: 52,
+    backgroundColor: COLORS.primary,
+    borderRadius: RADIUS.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 16,
+  },
+  primaryBtnText: {
+    fontFamily: FONTS.bold,
+    color: COLORS.white,
+    fontSize: 15,
+  },
+  secondaryBtn: {
+    height: 52,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+  },
+  secondaryBtnText: {
+    fontFamily: FONTS.bold,
+    color: COLORS.black,
+    fontSize: 14,
+  },
+  altRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 14,
+  },
+  altTouch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 48,
+    paddingHorizontal: 4,
+  },
+  link: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    color: COLORS.primary,
+  },
   rowGap: { flexDirection: 'row', gap: 8 },
   locWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 99, paddingHorizontal: 13, paddingVertical: 7, backgroundColor: COLORS.surfaceBg },
-  chipActive: { backgroundColor: COLORS.brandPrimary, borderColor: COLORS.brandPrimary },
-  chipText: { fontSize: 12, fontWeight: '600', color: COLORS.textSecondary },
-  chipTextActive: { color: COLORS.brandDark, fontWeight: '800' },
+  chip: {
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 14,
+    minHeight: 40,
+    justifyContent: 'center',
+    backgroundColor: COLORS.surface,
+  },
+  chipActive: {
+    backgroundColor: COLORS.black,
+  },
+  chipText: {
+    fontFamily: FONTS.semibold,
+    fontSize: 12,
+    color: COLORS.black,
+  },
+  chipTextActive: {
+    fontFamily: FONTS.bold,
+    color: COLORS.accent,
+  },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginVertical: 12 },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.border },
-  dotActive: { width: 22, backgroundColor: COLORS.brandPrimary },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.muted },
+  dotActive: { width: 24, backgroundColor: COLORS.primary },
 });

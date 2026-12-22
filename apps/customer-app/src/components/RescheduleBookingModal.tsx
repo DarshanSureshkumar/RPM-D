@@ -10,9 +10,10 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
-import { COLORS, SHADOW } from '../theme';
+import { COLORS, FONTS, RADIUS } from '../theme';
 import { CustomerBooking } from '../types/marketplace';
 import { getExpertSlotsApi, rescheduleBookingApi } from '../services/apiClient';
+import { AppIcon } from './AppIcon';
 
 interface Props {
   booking: CustomerBooking | null;
@@ -29,6 +30,7 @@ export function RescheduleBookingModal({ booking, customerName, onClose, onResch
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedTime, setSelectedTime] = useState('');
   const [reason, setReason] = useState('');
+  const [reasonFocused, setReasonFocused] = useState(false);
   const [fee, setFee] = useState(0);
   const [confirmStep, setConfirmStep] = useState(false);
 
@@ -107,20 +109,18 @@ export function RescheduleBookingModal({ booking, customerName, onClose, onResch
   };
 
   return (
-    <Modal visible={!!booking} animationType="slide" transparent>
+    <Modal visible={!!booking} animationType="fade" transparent>
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
-          <View style={styles.headerRow}>
-            <View>
-              <Text style={styles.title}>Reschedule Booking</Text>
-              <Text style={styles.subtitle}>{booking.bookingId} • {booking.expertName}</Text>
-            </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Text style={styles.closeText}>Close</Text>
-            </TouchableOpacity>
+        <View style={styles.dialog}>
+          {/* Top 56px Yellow Icon Circle */}
+          <View style={styles.iconCircle}>
+            <AppIcon name="bookings" size={24} color={COLORS.black} />
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <Text style={styles.title}>Reschedule Booking</Text>
+          <Text style={styles.subtitle}>{booking.bookingId} • {booking.expertName}</Text>
+
+          <ScrollView showsVerticalScrollIndicator={false} style={styles.scrollArea}>
             <View style={styles.currentBox}>
               <Text style={styles.currentLbl}>CURRENT SCHEDULE</Text>
               <Text style={styles.currentVal}>{booking.date} at {booking.time}</Text>
@@ -137,13 +137,13 @@ export function RescheduleBookingModal({ booking, customerName, onClose, onResch
 
             {loadingSlots ? (
               <View style={styles.centerBox}>
-                <ActivityIndicator color={COLORS.brandPrimary} />
+                <ActivityIndicator color={COLORS.primary} />
                 <Text style={styles.meta}>Checking real-time expert availability...</Text>
               </View>
             ) : !confirmStep ? (
               <>
                 <Text style={styles.label}>1. Select New Date</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
                   {dates.map((d) => {
                     const active = selectedDate === d.date;
                     return (
@@ -204,9 +204,12 @@ export function RescheduleBookingModal({ booking, customerName, onClose, onResch
                 <Text style={styles.label}>3. Reason (Optional)</Text>
                 <TextInput
                   value={reason}
+                  onFocus={() => setReasonFocused(true)}
+                  onBlur={() => setReasonFocused(false)}
                   onChangeText={setReason}
                   placeholder="e.g., Travel delay, need evening slot"
-                  style={styles.input}
+                  placeholderTextColor={COLORS.textMuted}
+                  style={[styles.input, reasonFocused && styles.inputFocused]}
                 />
 
                 <View style={styles.feeBox}>
@@ -215,13 +218,18 @@ export function RescheduleBookingModal({ booking, customerName, onClose, onResch
                   <Text style={styles.meta}>Price Difference: ₹0 • Existing booking record will be updated without duplicates.</Text>
                 </View>
 
-                <TouchableOpacity
-                  disabled={!selectedDate || !selectedTime}
-                  onPress={() => setConfirmStep(true)}
-                  style={[styles.primaryBtn, (!selectedDate || !selectedTime) && { opacity: 0.45 }]}
-                >
-                  <Text style={styles.primaryBtnText}>Review & Confirm Reschedule</Text>
-                </TouchableOpacity>
+                <View style={styles.stackedBtns}>
+                  <TouchableOpacity
+                    disabled={!selectedDate || !selectedTime}
+                    onPress={() => setConfirmStep(true)}
+                    style={[styles.primaryBtn, (!selectedDate || !selectedTime) && { opacity: 0.45 }]}
+                  >
+                    <Text style={styles.primaryBtnText}>Review & Confirm Reschedule</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={onClose} style={styles.secondaryBtn}>
+                    <Text style={styles.secondaryBtnText}>Close</Text>
+                  </TouchableOpacity>
+                </View>
               </>
             ) : (
               <View style={styles.confirmBox}>
@@ -231,16 +239,16 @@ export function RescheduleBookingModal({ booking, customerName, onClose, onResch
                 <Text style={[styles.meta, { marginTop: 6 }]}>Applicable Rescheduling Fee: ₹{fee}</Text>
                 <Text style={styles.meta}>Both you and {booking.expertName} will be notified immediately once the slot is validated.</Text>
 
-                <View style={styles.btnRow}>
-                  <TouchableOpacity style={styles.outlineBtn} onPress={() => setConfirmStep(false)} disabled={submitting}>
-                    <Text style={styles.outlineBtnText}>Back</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.primaryBtnFlex} onPress={handleConfirmReschedule} disabled={submitting}>
+                <View style={styles.stackedBtns}>
+                  <TouchableOpacity style={styles.primaryBtn} onPress={handleConfirmReschedule} disabled={submitting}>
                     {submitting ? (
-                      <ActivityIndicator color={COLORS.brandDark} />
+                      <ActivityIndicator color={COLORS.white} />
                     ) : (
                       <Text style={styles.primaryBtnText}>Confirm Reschedule</Text>
                     )}
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.secondaryBtn} onPress={() => setConfirmStep(false)} disabled={submitting}>
+                    <Text style={styles.secondaryBtnText}>Back</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -253,51 +261,157 @@ export function RescheduleBookingModal({ booking, customerName, onClose, onResch
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(11,31,27,0.55)', justifyContent: 'flex-end' },
-  sheet: {
-    backgroundColor: COLORS.mintBg,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderTopWidth: 4,
-    borderTopColor: COLORS.brandPrimary,
-    padding: 18,
-    maxHeight: '88%',
-    ...SHADOW.floating,
+  backdrop: {
+    flex: 1,
+    backgroundColor: COLORS.scrim,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
   },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  title: { fontSize: 17, fontWeight: '800', color: COLORS.brandDark },
-  subtitle: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2 },
-  closeBtn: { backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.mintBorder, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 },
-  closeText: { fontSize: 12, fontWeight: '700', color: COLORS.brandDark },
-  currentBox: { backgroundColor: COLORS.white, borderRadius: 14, borderWidth: 1, borderColor: COLORS.mintBorder, padding: 12, marginBottom: 12 },
-  currentLbl: { fontSize: 10, fontWeight: '800', color: COLORS.brandSecondary },
-  currentVal: { fontSize: 14, fontWeight: '800', color: COLORS.brandDark, marginTop: 2 },
-  meta: { fontSize: 11, color: COLORS.textSecondary, marginTop: 3 },
-  centerBox: { alignItems: 'center', paddingVertical: 24, gap: 8 },
-  errorBox: { backgroundColor: COLORS.redBg, borderRadius: 12, padding: 10, marginBottom: 10 },
-  errorText: { fontSize: 12, fontWeight: '700', color: COLORS.redText },
-  label: { fontSize: 12, fontWeight: '800', color: COLORS.brandDark, marginTop: 8, marginBottom: 6 },
-  chip: { backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border, borderRadius: 99, paddingHorizontal: 13, paddingVertical: 8, marginRight: 8 },
-  chipActive: { backgroundColor: COLORS.brandPrimary, borderColor: COLORS.brandPrimary },
-  chipDisabled: { opacity: 0.45 },
-  chipText: { fontSize: 12, fontWeight: '600', color: COLORS.textSecondary },
-  chipTextActive: { color: COLORS.brandDark, fontWeight: '800' },
-  slotGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
-  slotPill: { backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.mintBorder, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9 },
-  slotPillActive: { backgroundColor: COLORS.brandDark, borderColor: COLORS.brandDark },
-  slotPillBooked: { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0' },
-  slotText: { fontSize: 12, fontWeight: '700', color: COLORS.brandDark },
+  dialog: {
+    width: '88%',
+    maxWidth: 360,
+    maxHeight: '86%',
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.dialog,
+    padding: 24,
+  },
+  iconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: COLORS.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  title: {
+    fontFamily: FONTS.extrabold,
+    fontSize: 20,
+    color: COLORS.black,
+    textAlign: 'center',
+  },
+  subtitle: {
+    fontFamily: FONTS.medium,
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginTop: 4,
+    marginBottom: 14,
+  },
+  scrollArea: {
+    flexGrow: 0,
+  },
+  currentBox: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.listItem,
+    padding: 12,
+    marginBottom: 12,
+  },
+  currentLbl: {
+    fontFamily: FONTS.extrabold,
+    fontSize: 11,
+    letterSpacing: 0.5,
+    color: COLORS.primary,
+  },
+  currentVal: {
+    fontFamily: FONTS.bold,
+    fontSize: 14,
+    color: COLORS.black,
+    marginTop: 2,
+  },
+  meta: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginTop: 3,
+  },
+  centerBox: { alignItems: 'center', paddingVertical: 20, gap: 8 },
+  errorBox: { backgroundColor: COLORS.redBg, borderRadius: RADIUS.listItem, padding: 12, marginBottom: 10 },
+  errorText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.destructive },
+  label: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.black, marginTop: 8, marginBottom: 6 },
+  chip: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 14,
+    minHeight: 40,
+    justifyContent: 'center',
+    marginRight: 8,
+  },
+  chipActive: { backgroundColor: COLORS.black },
+  chipDisabled: { opacity: 0.4 },
+  chipText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.black },
+  chipTextActive: { fontFamily: FONTS.bold, color: COLORS.accent },
+  slotGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
+  slotPill: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 12,
+    minHeight: 40,
+    justifyContent: 'center',
+  },
+  slotPillActive: { backgroundColor: COLORS.primary },
+  slotPillBooked: { backgroundColor: COLORS.surface, opacity: 0.45 },
+  slotText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.black },
   slotTextActive: { color: COLORS.white },
   slotTextBooked: { color: COLORS.textMuted, textDecorationLine: 'line-through' },
-  input: { backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 13 },
-  feeBox: { backgroundColor: COLORS.mintLight, borderRadius: 14, borderWidth: 1, borderColor: COLORS.mintBorder, padding: 12, marginTop: 12 },
-  feeTitle: { fontSize: 12, fontWeight: '800', color: COLORS.brandDark },
-  confirmBox: { backgroundColor: COLORS.white, borderRadius: 16, borderWidth: 1.5, borderColor: COLORS.mintBorder, padding: 16 },
-  confirmTitle: { fontSize: 15, fontWeight: '800', color: COLORS.brandDark, marginBottom: 6 },
-  btnRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  outlineBtn: { flex: 1, borderWidth: 1.5, borderColor: COLORS.mintBorder, borderRadius: 14, paddingVertical: 12, alignItems: 'center' },
-  outlineBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.brandDark },
-  primaryBtn: { backgroundColor: COLORS.brandPrimary, borderRadius: 14, paddingVertical: 14, alignItems: 'center', marginTop: 14 },
-  primaryBtnFlex: { flex: 1, backgroundColor: COLORS.brandPrimary, borderRadius: 14, paddingVertical: 12, alignItems: 'center' },
-  primaryBtnText: { fontSize: 13, fontWeight: '800', color: COLORS.brandDark },
+  input: {
+    height: 52,
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    borderRadius: RADIUS.input,
+    paddingHorizontal: 16,
+    fontFamily: FONTS.medium,
+    fontSize: 14,
+    color: COLORS.black,
+  },
+  inputFocused: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.white,
+  },
+  feeBox: {
+    backgroundColor: COLORS.accent,
+    borderRadius: RADIUS.listItem,
+    padding: 12,
+    marginTop: 12,
+  },
+  feeTitle: { fontFamily: FONTS.extrabold, fontSize: 12, color: COLORS.black },
+  confirmBox: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.listItem,
+    padding: 16,
+  },
+  confirmTitle: { fontFamily: FONTS.extrabold, fontSize: 16, color: COLORS.black, marginBottom: 6 },
+  stackedBtns: {
+    gap: 8,
+    marginTop: 16,
+  },
+  primaryBtn: {
+    width: '100%',
+    height: 52,
+    backgroundColor: COLORS.primary,
+    borderRadius: RADIUS.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 15,
+    color: COLORS.white,
+  },
+  secondaryBtn: {
+    width: '100%',
+    height: 52,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  secondaryBtnText: {
+    fontFamily: FONTS.bold,
+    fontSize: 14,
+    color: COLORS.black,
+  },
 });

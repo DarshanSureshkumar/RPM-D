@@ -11,10 +11,12 @@ import {
   Switch,
   Image,
   Animated,
+  Linking,
   Platform,
   StatusBar,
 } from 'react-native';
-import { COLORS, SHADOW } from '../theme';
+import { COLORS, FONTS, RADIUS, SPACING } from '../theme';
+import { AppIcon, AppIconName } from '../components/AppIcon';
 import {
   CHENNAI_LOCALITIES,
   CATEGORIES,
@@ -34,27 +36,27 @@ import {
   PricingModel,
 } from '../types/marketplace';
 import { CustomerSession } from './AuthOnboarding';
-import { BookingCheckoutModal } from '../components/BookingCheckoutModal';
+import { BookingCheckoutModal, SavedRecipient } from '../components/BookingCheckoutModal';
 import { CompareExpertsModal } from '../components/CompareExpertsModal';
 import { RescheduleBookingModal } from '../components/RescheduleBookingModal';
 import { apiFetch, loginCustomerJwt } from '../services/apiClient';
 import { RpmLogo } from '../components/RpmLogo';
 
-function getCategoryGlyph(categoryName: string): string {
+function getCategoryIcon(categoryName: string): AppIconName {
   const c = categoryName.toLowerCase();
-  if (c.includes('legal')) return '⚖️';
-  if (c.includes('business') || c.includes('tax') || c.includes('finance')) return '💼';
-  if (c.includes('tech') || c.includes('cloud') || c.includes('software')) return '💻';
-  if (c.includes('edu') || c.includes('tutor') || c.includes('exam')) return '🎓';
-  if (c.includes('career') || c.includes('coach')) return '🧭';
-  return '✨';
+  if (c.includes('legal')) return 'scale';
+  if (c.includes('business') || c.includes('tax') || c.includes('finance')) return 'briefcase';
+  if (c.includes('tech') || c.includes('cloud') || c.includes('software')) return 'laptop';
+  if (c.includes('edu') || c.includes('tutor') || c.includes('exam')) return 'graduation';
+  if (c.includes('career') || c.includes('coach')) return 'explore';
+  return 'sparkles';
 }
 
 const HERO_IMG = require('../../assets/images/rpm-hero-experts.jpg');
 const TRUST_IMG = require('../../assets/images/rpm-verified-trust.jpg');
 
 type BottomTab = 'home' | 'explore' | 'bookings' | 'saved' | 'profile';
-type ProfileSubScreen = null | 'notifications' | 'addresses' | 'support' | 'receipts' | 'privacy' | 'about';
+type ProfileSubScreen = null | 'notifications' | 'addresses' | 'support' | 'receipts' | 'privacy' | 'about' | 'service-request' | 'recipients';
 
 interface Props {
   session: CustomerSession;
@@ -65,7 +67,7 @@ interface Props {
 export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) {
   const [activeTab, setActiveTab] = useState<BottomTab>('home');
   const [subScreen, setSubScreen] = useState<ProfileSubScreen>(null);
-  const [activeVibe, setActiveVibe] = useState<string>('✨');
+  const [activeVibe, setActiveVibe] = useState<string>('Trending');
   const emojiBounce = useRef(new Animated.Value(1)).current;
 
   const triggerEmojiBounce = (emoji: string, category?: string) => {
@@ -173,6 +175,19 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
   const [ticketSubj, setTicketSubj] = useState('');
   const [ticketDesc, setTicketDesc] = useState('');
   const [pushNotifEnabled, setPushNotifEnabled] = useState(true);
+  const [recipients, setRecipients] = useState<SavedRecipient[]>([
+    { id: 'rec-1', name: 'Meenakshi S.', relation: 'Mother', phone: '+91 98401 44512' },
+    { id: 'rec-2', name: 'Arjun R.', relation: 'Co-Founder', phone: '+91 98402 88901' },
+  ]);
+  const [newRecName, setNewRecName] = useState('');
+  const [newRecRel, setNewRecRel] = useState('Family');
+  const [newRecPhone, setNewRecPhone] = useState('');
+
+  // Unlisted Service Requests (synced live with /api/v1/service-requests & Admin Demand Analytics)
+  const [serviceRequests, setServiceRequests] = useState<Array<{ id: string; requestCode: string; title: string; description: string; locality: string; status: string; createdAt: string }>>([]);
+  const [reqTitle, setReqTitle] = useState('');
+  const [reqDesc, setReqDesc] = useState('');
+  const [submittingReq, setSubmittingReq] = useState(false);
   const [aboutInfo, setAboutInfo] = useState({
     companyName: 'RPM Services Technologies Pvt. Ltd.',
     tagline: 'Connecting people with expertise',
@@ -203,14 +218,19 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
 
     const syncFromBackend = async () => {
       try {
-        const [publicProviders, publicServices, publicExpertise, remote, publicAbout] = await Promise.all([
+        const [publicProviders, publicServices, publicExpertise, remote, publicAbout, remoteReqs] = await Promise.all([
           apiFetch<Array<Record<string, unknown>>>('/api/v1/public/providers').catch(() => null),
           apiFetch<Array<Record<string, unknown>>>('/api/v1/public/services').catch(() => null),
           apiFetch<Array<{ id: string; name: string; categoryName: string; description?: string; displayOrder?: number }>>('/api/v1/public/expertise').catch(() => null),
           apiFetch<{ bookings?: Array<Record<string, unknown>> }>('/api/v1/state').catch(() => null),
           apiFetch<typeof aboutInfo>('/api/v1/public/about').catch(() => null),
+          apiFetch<Array<{ id: string; requestCode: string; title: string; description: string; locality: string; status: string; createdAt: string }>>('/api/v1/service-requests').catch(() => null),
         ]);
         if (!active) return;
+
+        if (Array.isArray(remoteReqs)) {
+          setServiceRequests(remoteReqs);
+        }
 
         if (publicAbout && publicAbout.companyName) {
           setAboutInfo((prev) => ({ ...prev, ...publicAbout }));
@@ -542,15 +562,21 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
     <View style={styles.header}>
       <View style={styles.headerLeft}>
         {subScreen ? (
-          <TouchableOpacity onPress={() => setSubScreen(null)}>
-            <Text style={styles.backText}>← Back</Text>
+          <TouchableOpacity onPress={() => setSubScreen(null)} style={styles.headerBackTouch}>
+            <View style={styles.headerCircleBtn}>
+              <AppIcon name="back" size={20} color={COLORS.black} />
+            </View>
+            <Text style={styles.backText}>Back</Text>
           </TouchableOpacity>
         ) : (
           <View style={styles.brandRow}>
-            <RpmLogo variant="light" compact size="sm" />
+            <RpmLogo variant="dark" compact size="sm" />
             <View>
               <Text style={styles.headerTitle}>RPM</Text>
-              <Text style={styles.headerLoc}>📍 {session.locality}, {session.city} ({session.pincode})</Text>
+              <View style={styles.inlineRow}>
+                <AppIcon name="pin" size={14} color={COLORS.accent} />
+                <Text style={styles.headerLoc}>{session.locality}, {session.city} ({session.pincode})</Text>
+              </View>
             </View>
           </View>
         )}
@@ -558,9 +584,16 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
 
       <TouchableOpacity
         onPress={() => setSubScreen('notifications')}
-        style={styles.notifBtn}
+        style={styles.headerAlertTouch}
       >
-        <Text style={styles.notifBtnText}>Alerts {unreadCount > 0 ? `(${unreadCount})` : ''}</Text>
+        <View style={styles.headerCircleBtn}>
+          <AppIcon name="bell" size={20} color={COLORS.black} />
+        </View>
+        {unreadCount > 0 && (
+          <View style={styles.notifBadge}>
+            <Text style={styles.notifBadgeText}>{unreadCount}</Text>
+          </View>
+        )}
       </TouchableOpacity>
     </View>
   );
@@ -771,12 +804,30 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>Contact Details</Text>
             <Text style={styles.cardTitle}>{aboutInfo.companyName}</Text>
-            <Text style={[styles.meta, { marginTop: 6 }]}>📍 {aboutInfo.address}</Text>
-            <Text style={[styles.meta, { marginTop: 5 }]}>📞 Helpline: {aboutInfo.helpline}</Text>
-            <Text style={[styles.meta, { marginTop: 5 }]}>📱 Support Desk: {aboutInfo.supportPhone}</Text>
-            <Text style={[styles.meta, { marginTop: 5 }]}>✉️ Email: {aboutInfo.email}</Text>
-            <Text style={[styles.meta, { marginTop: 5 }]}>🌐 Website: {aboutInfo.website}</Text>
-            <Text style={[styles.meta, { marginTop: 5 }]}>🕒 Support Hours: {aboutInfo.supportHours}</Text>
+            <View style={[styles.inlineRow, { marginTop: 8 }]}>
+              <AppIcon name="pin" size={16} color={COLORS.primary} />
+              <Text style={styles.meta}>{aboutInfo.address}</Text>
+            </View>
+            <View style={[styles.inlineRow, { marginTop: 6 }]}>
+              <AppIcon name="phone" size={16} color={COLORS.primary} />
+              <Text style={styles.meta}>Helpline: {aboutInfo.helpline}</Text>
+            </View>
+            <View style={[styles.inlineRow, { marginTop: 6 }]}>
+              <AppIcon name="phone" size={16} color={COLORS.primary} />
+              <Text style={styles.meta}>Support Desk: {aboutInfo.supportPhone}</Text>
+            </View>
+            <View style={[styles.inlineRow, { marginTop: 6 }]}>
+              <AppIcon name="mail" size={16} color={COLORS.primary} />
+              <Text style={styles.meta}>Email: {aboutInfo.email}</Text>
+            </View>
+            <View style={[styles.inlineRow, { marginTop: 6 }]}>
+              <AppIcon name="explore" size={16} color={COLORS.primary} />
+              <Text style={styles.meta}>Website: {aboutInfo.website}</Text>
+            </View>
+            <View style={[styles.inlineRow, { marginTop: 6 }]}>
+              <AppIcon name="clock" size={16} color={COLORS.primary} />
+              <Text style={styles.meta}>Support Hours: {aboutInfo.supportHours}</Text>
+            </View>
           </View>
 
           <View style={[styles.card, { alignItems: 'center' }]}>
@@ -787,46 +838,197 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
       );
     }
 
+    if (subScreen === 'service-request') {
+      const submitUnlistedRequest = async () => {
+        if (!reqTitle.trim() || !reqDesc.trim()) {
+          Alert.alert('Missing Details', 'Please enter both the expertise/service needed and a short description.');
+          return;
+        }
+        setSubmittingReq(true);
+        try {
+          const created = await apiFetch<{ id: string; requestCode: string; title: string; description: string; locality: string; status: string; createdAt: string }>('/api/v1/service-requests', {
+            method: 'POST',
+            body: JSON.stringify({
+              title: reqTitle.trim(),
+              description: reqDesc.trim(),
+              city: session.city,
+              locality: session.locality,
+              customerName: session.name,
+            }),
+          });
+          setServiceRequests((prev) => [created, ...prev]);
+          setReqTitle('');
+          setReqDesc('');
+          Alert.alert('Request Sent', `Tracking ID ${created.requestCode} submitted for Admin review.`);
+        } catch (err) {
+          Alert.alert('Error', err instanceof Error ? err.message : 'Could not submit request right now.');
+        } finally {
+          setSubmittingReq(false);
+        }
+      };
+
+      return (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+          <View style={styles.card}>
+            <View style={styles.inlineRow}>
+              <AppIcon name="plus" size={20} color={COLORS.primary} />
+              <Text style={styles.sectionTitle}>Request Unlisted Service</Text>
+            </View>
+            <Text style={styles.meta}>
+              Can&apos;t find the specialist you need in {session.locality}? Tell us and our Chennai operations team will onboard a verified expert for you.
+            </Text>
+            <TextInput
+              value={reqTitle}
+              onChangeText={setReqTitle}
+              placeholder="Expertise / service needed (e.g., Patent Filing CA)"
+              style={[styles.input, { marginTop: 12 }]}
+            />
+            <TextInput
+              value={reqDesc}
+              onChangeText={setReqDesc}
+              placeholder="Describe your requirement, timeline, or preferred consultation mode..."
+              multiline
+              style={[styles.input, { marginTop: 10, height: 84, textAlignVertical: 'top' }]}
+            />
+            <TouchableOpacity
+              style={[styles.solidBtn, { marginTop: 12 }]}
+              disabled={submittingReq}
+              onPress={submitUnlistedRequest}
+            >
+              <Text style={styles.solidBtnText}>
+                {submittingReq ? 'Submitting...' : 'Submit Request for Admin Review'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <Text style={styles.sectionTitle}>My Service Requests ({serviceRequests.length})</Text>
+          {serviceRequests.length === 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.meta}>No custom service requests submitted yet.</Text>
+            </View>
+          ) : (
+            serviceRequests.map((r) => (
+              <View key={r.id} style={styles.card}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.mono}>{r.requestCode}</Text>
+                  <Text style={styles.badge}>{r.status}</Text>
+                </View>
+                <Text style={[styles.cardTitle, { marginTop: 5 }]}>{r.title}</Text>
+                <Text style={styles.meta}>{r.description}</Text>
+                <View style={[styles.inlineRow, { marginTop: 4 }]}>
+                  <AppIcon name="pin" size={14} color={COLORS.textSecondary} />
+                  <Text style={styles.meta}>{r.locality} • {r.createdAt}</Text>
+                </View>
+              </View>
+            ))
+          )}
+        </ScrollView>
+      );
+    }
+
+    if (subScreen === 'recipients') {
+      const addRecipient = () => {
+        if (!newRecName.trim() || !newRecPhone.trim()) {
+          Alert.alert('Missing Details', 'Please enter both name and mobile number.');
+          return;
+        }
+        setRecipients((prev) => [
+          ...prev,
+          { id: `rec-${Date.now()}`, name: newRecName.trim(), relation: newRecRel.trim() || 'Family', phone: newRecPhone.trim() },
+        ]);
+        setNewRecName('');
+        setNewRecPhone('');
+        Alert.alert('Saved', 'You can now pick this recipient in 1 tap during checkout.');
+      };
+
+      return (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+          <View style={styles.card}>
+            <View style={styles.inlineRow}>
+              <AppIcon name="users" size={20} color={COLORS.primary} />
+              <Text style={styles.sectionTitle}>Book for Family or Team</Text>
+            </View>
+            <Text style={styles.meta}>Save family members or colleagues so you can book consultations on their behalf in 1 tap.</Text>
+            <TextInput value={newRecName} onChangeText={setNewRecName} placeholder="Full Name (e.g., Ramesh K.)" style={[styles.input, { marginTop: 10 }]} />
+            <TextInput value={newRecRel} onChangeText={setNewRecRel} placeholder="Relation (Father, Spouse, Colleague...)" style={[styles.input, { marginTop: 8 }]} />
+            <TextInput value={newRecPhone} onChangeText={setNewRecPhone} placeholder="Mobile Number (+91 ...)" keyboardType="phone-pad" style={[styles.input, { marginTop: 8 }]} />
+            <TouchableOpacity style={[styles.solidBtn, { marginTop: 12 }]} onPress={addRecipient}>
+              <Text style={styles.solidBtnText}>+ Save Recipient</Text>
+            </TouchableOpacity>
+          </View>
+
+          {recipients.map((r) => (
+            <View key={r.id} style={styles.card}>
+              <View style={styles.rowBetween}>
+                <View>
+                  <Text style={styles.cardTitle}>{r.name}</Text>
+                  <Text style={styles.meta}>{r.relation} • {r.phone}</Text>
+                </View>
+                <TouchableOpacity onPress={() => setRecipients((prev) => prev.filter((x) => x.id !== r.id))}>
+                  <Text style={[styles.link, { color: COLORS.redText }]}>Remove</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ))}
+        </ScrollView>
+      );
+    }
+
     // 1. HOME TAB
     if (activeTab === 'home') {
       return (
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
           <View style={styles.hero}>
-            <Text style={styles.heroLabel}>👋 Hello, {session.name} • 📍 {session.locality}, {session.city}</Text>
-            <Text style={styles.heroTitle}>Find Verified Experts & Services ✨</Text>
+            <View style={styles.inlineRow}>
+              <AppIcon name="pin" size={14} color={COLORS.black} />
+              <Text style={styles.heroLabel}>Hello, {session.name} • {session.locality}, {session.city}</Text>
+            </View>
+            <Text style={styles.heroTitle}>Find Verified Experts & Services</Text>
             <Image source={HERO_IMG} style={styles.heroArt} resizeMode="cover" />
             <View style={styles.heroPillsRow}>
-              <Text style={styles.heroPill}>🛡️ Verified Experts</Text>
-              <Text style={styles.heroPill}>⚡ Instant & Scheduled</Text>
-              <Text style={styles.heroPill}>⭐ 4.9 Rated</Text>
+              <View style={styles.heroPillWrap}>
+                <AppIcon name="shield" size={14} color={COLORS.accent} />
+                <Text style={styles.heroPill}>Verified Experts</Text>
+              </View>
+              <View style={styles.heroPillWrap}>
+                <AppIcon name="clock" size={14} color={COLORS.accent} />
+                <Text style={styles.heroPill}>Instant & Scheduled</Text>
+              </View>
+              <View style={styles.heroPillWrap}>
+                <AppIcon name="star" size={14} color={COLORS.accent} />
+                <Text style={styles.heroPill}>4.9 Rated</Text>
+              </View>
             </View>
             <TouchableOpacity
               style={styles.searchBarFake}
               onPress={() => setActiveTab('explore')}
             >
-              <Text style={styles.searchBarFakeText}>🔍 Search services, areas of expertise, experts...</Text>
+              <AppIcon name="search" size={18} color={COLORS.black} />
+              <Text style={styles.searchBarFakeText}>Search services, areas of expertise, experts...</Text>
             </TouchableOpacity>
           </View>
 
-          {/* Interactive Emoji Quick Explore Strip */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
-            {[
-              { emoji: '🔥', label: 'Trending', cat: 'All' },
-              { emoji: '⚖️', label: 'Legal', cat: 'Legal Services' },
-              { emoji: '💼', label: 'Business', cat: 'Business Consulting' },
-              { emoji: '💻', label: 'Tech', cat: 'Technology & IT' },
-              { emoji: '🎓', label: 'Coaching', cat: 'Career & Education' },
-            ].map((item) => {
-              const selected = activeVibe === item.emoji;
+          {/* Interactive Symbol Quick Explore Strip */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
+            {(
+              [
+                { icon: 'flame', label: 'Trending', cat: 'All' },
+                { icon: 'scale', label: 'Legal', cat: 'Legal Services' },
+                { icon: 'briefcase', label: 'Business', cat: 'Business Consulting' },
+                { icon: 'laptop', label: 'Tech', cat: 'Technology & IT' },
+                { icon: 'graduation', label: 'Coaching', cat: 'Career & Education' },
+              ] as { icon: AppIconName; label: string; cat: string }[]
+            ).map((item) => {
+              const selected = activeVibe === item.label;
               return (
                 <TouchableOpacity
                   key={item.label}
-                  onPress={() => triggerEmojiBounce(item.emoji, item.cat)}
+                  onPress={() => triggerEmojiBounce(item.label, item.cat)}
                   style={[styles.vibeChip, selected && styles.vibeChipActive]}
                 >
-                  <Animated.Text style={[styles.vibeEmoji, selected && { transform: [{ scale: emojiBounce }] }]}>
-                    {item.emoji}
-                  </Animated.Text>
+                  <Animated.View style={selected ? { transform: [{ scale: emojiBounce }] } : undefined}>
+                    <AppIcon name={item.icon} size={16} color={selected ? COLORS.accent : COLORS.black} />
+                  </Animated.View>
                   <Text style={[styles.vibeLabel, selected && styles.vibeLabelActive]}>{item.label}</Text>
                 </TouchableOpacity>
               );
@@ -835,8 +1037,36 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
 
           {/* Promo Banner */}
           <View style={styles.promoBanner}>
-            <Text style={styles.promoTitle}>🎉 Chennai Launch Offer • Code: CHENNAI10</Text>
-            <Text style={styles.promoSub}>Save 10% (up to ₹300) on scheduled or package advisory bookings.</Text>
+            <View style={styles.inlineRow}>
+              <AppIcon name="tag" size={16} color={COLORS.black} />
+              <Text style={styles.promoTitle}>Chennai Launch Offer • Code: CHENNAI10</Text>
+            </View>
+            <Text style={styles.promoSub}>Save 10% (up to ₹300) on scheduled or package advisory bookings. Tap at checkout to apply!</Text>
+          </View>
+
+          {/* Practical Quick Tools (Quick Actions: circle icon above 12px label) */}
+          <View style={styles.modeGrid}>
+            <TouchableOpacity style={styles.modeCard} onPress={() => setSubScreen('service-request')}>
+              <View style={styles.quickActionCircle}>
+                <AppIcon name="plus" size={24} color={COLORS.black} />
+              </View>
+              <Text style={styles.modeTitle}>Request Service</Text>
+              <Text style={styles.modeSub}>Need unlisted expert?</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.modeCard} onPress={() => setSubScreen('recipients')}>
+              <View style={styles.quickActionCircle}>
+                <AppIcon name="users" size={24} color={COLORS.black} />
+              </View>
+              <Text style={styles.modeTitle}>Book for Family</Text>
+              <Text style={styles.modeSub}>{recipients.length} saved profiles</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.modeCard} onPress={() => setCompareOpen(true)}>
+              <View style={styles.quickActionCircle}>
+                <AppIcon name="scale" size={24} color={COLORS.black} />
+              </View>
+              <Text style={styles.modeTitle}>Compare Experts</Text>
+              <Text style={styles.modeSub}>{compareIds.length}/4 selected</Text>
+            </TouchableOpacity>
           </View>
 
           {/* Mode of Consultation */}
@@ -855,10 +1085,10 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
           <View style={styles.modeGrid}>
             {(
               [
-                { mode: 'Online', icon: '🎥', title: 'Online', sub: 'Video / Audio' },
-                { mode: 'At Provider Location', icon: '🏢', title: 'At Provider Location', sub: 'Visit Expert' },
-                { mode: 'At Customer Location', icon: '🏠', title: 'At Customer Location', sub: 'Expert Visits You' },
-              ] as { mode: DeliveryMode; icon: string; title: string; sub: string }[]
+                { mode: 'Online', icon: 'video', title: 'Online', sub: 'Video / Audio' },
+                { mode: 'At Provider Location', icon: 'building', title: 'At Provider Location', sub: 'Visit Expert' },
+                { mode: 'At Customer Location', icon: 'home', title: 'At Customer Location', sub: 'Expert Visits You' },
+              ] as { mode: DeliveryMode; icon: AppIconName; title: string; sub: string }[]
             ).map((item) => {
               const active = deliveryFilter === item.mode;
               return (
@@ -867,7 +1097,9 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
                   onPress={() => setDeliveryFilter(active ? 'All' : item.mode)}
                   style={[styles.modeCard, active && styles.modeCardActive]}
                 >
-                  <Text style={styles.modeIcon}>{item.icon}</Text>
+                  <View style={[styles.quickActionCircle, active && { backgroundColor: COLORS.accent }]}>
+                    <AppIcon name={item.icon} size={22} color={COLORS.black} />
+                  </View>
                   <Text style={[styles.modeTitle, active && styles.modeTitleActive]}>{item.title}</Text>
                   <Text style={[styles.modeSub, active && styles.modeSubActive]}>{item.sub}</Text>
                 </TouchableOpacity>
@@ -882,7 +1114,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
               <Text style={styles.link}>View All</Text>
             </TouchableOpacity>
           </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
             {(liveExpertise.length > 0
               ? liveExpertise
               : CATEGORIES.map((c) => ({ id: c.id, name: c.name, categoryName: c.shortTag }))
@@ -897,7 +1129,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
                 style={styles.catCard}
               >
                 <View style={styles.catIconBox}>
-                  <Text style={styles.catIconText}>{getCategoryGlyph(expItem.categoryName || expItem.name)}</Text>
+                  <AppIcon name={getCategoryIcon(expItem.categoryName || expItem.name)} size={20} color={COLORS.black} />
                 </View>
                 <Text style={styles.catTag} numberOfLines={1}>{expItem.categoryName}</Text>
                 <Text style={styles.catName} numberOfLines={2}>{expItem.name}</Text>
@@ -908,8 +1140,9 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
           {/* Recommended Experts */}
           <View style={styles.rowBetween}>
             <Text style={styles.sectionTitle}>Recommended Verified Experts</Text>
-            <TouchableOpacity onPress={() => setCompareOpen(true)}>
-              <Text style={styles.link}>⚖️ Compare ({compareIds.length}/4)</Text>
+            <TouchableOpacity onPress={() => setCompareOpen(true)} style={styles.inlineRow}>
+              <AppIcon name="scale" size={16} color={COLORS.accent} />
+              <Text style={styles.link}>Compare ({compareIds.length}/4)</Text>
             </TouchableOpacity>
           </View>
           {experts.filter(
@@ -1146,6 +1379,17 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
                   <TouchableOpacity style={styles.outlineBtn} onPress={() => setDetailBooking(bk)}>
                     <Text style={styles.outlineBtnText}>Booking Details</Text>
                   </TouchableOpacity>
+                  {['Completed', 'Cancelled'].includes(bk.bookingStatus) && (
+                    <TouchableOpacity
+                      style={[styles.outlineBtn, { borderColor: COLORS.brandPrimary, backgroundColor: COLORS.mintLight }]}
+                      onPress={() => {
+                        const matched = services.find((s) => s.id === bk.serviceId || s.name === bk.serviceName) || services[0];
+                        if (matched) setCheckoutService(matched);
+                      }}
+                    >
+                      <Text style={[styles.outlineBtnText, { color: COLORS.black }]}>Book Again</Text>
+                    </TouchableOpacity>
+                  )}
                   {bk.bookingStatus === 'Completed' && !bk.reviewed && (
                     <TouchableOpacity style={styles.solidBtn} onPress={() => setReviewBooking(bk)}>
                       <Text style={styles.solidBtnText}>Leave Review</Text>
@@ -1215,22 +1459,28 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
           <Text style={styles.meta}>Language: {session.language} • {session.locality}, {session.city}</Text>
         </View>
         {[
-          { label: 'Saved Addresses & Chennai Coverage', screen: 'addresses' as ProfileSubScreen },
-          { label: 'Payment & Receipt History', screen: 'receipts' as ProfileSubScreen },
-          { label: 'Customer Support & FAQs', screen: 'support' as ProfileSubScreen },
-          { label: 'Notifications & Alerts', screen: 'notifications' as ProfileSubScreen },
-          { label: 'Privacy & Account Settings', screen: 'privacy' as ProfileSubScreen },
-          { label: 'About RPM & Contact Us', screen: 'about' as ProfileSubScreen },
+          { label: 'Saved Addresses & Chennai Coverage', icon: 'pin' as AppIconName, screen: 'addresses' as ProfileSubScreen },
+          { label: 'Family & Team Recipients', icon: 'users' as AppIconName, screen: 'recipients' as ProfileSubScreen },
+          { label: 'Request an Unlisted Expertise / Service', icon: 'plus' as AppIconName, screen: 'service-request' as ProfileSubScreen },
+          { label: 'Payment & Receipt History', icon: 'briefcase' as AppIconName, screen: 'receipts' as ProfileSubScreen },
+          { label: 'Customer Support & FAQs', icon: 'message' as AppIconName, screen: 'support' as ProfileSubScreen },
+          { label: 'Notifications & Alerts', icon: 'bell' as AppIconName, screen: 'notifications' as ProfileSubScreen },
+          { label: 'Privacy & Account Settings', icon: 'shield' as AppIconName, screen: 'privacy' as ProfileSubScreen },
+          { label: 'About RPM & Contact Us', icon: 'info' as AppIconName, screen: 'about' as ProfileSubScreen },
         ].map((item) => (
-          <TouchableOpacity key={item.label} style={styles.card} onPress={() => setSubScreen(item.screen)}>
-            <View style={styles.rowBetween}>
+          <TouchableOpacity key={item.label} style={styles.listCard} onPress={() => setSubScreen(item.screen)}>
+            <View style={styles.listRowLeft}>
+              <View style={styles.listIconCircle}>
+                <AppIcon name={item.icon} size={20} color={COLORS.black} />
+              </View>
               <Text style={styles.cardTitle}>{item.label}</Text>
-              <Text style={styles.link}>Open →</Text>
             </View>
+            <AppIcon name="chevron-right" size={20} color={COLORS.textMuted} />
           </TouchableOpacity>
         ))}
-        <TouchableOpacity style={[styles.outlineBtn, { borderColor: COLORS.redText, marginTop: 10 }]} onPress={onLogout}>
-          <Text style={[styles.outlineBtnText, { color: COLORS.redText }]}>Logout</Text>
+        <TouchableOpacity style={styles.destructiveBtn} onPress={onLogout}>
+          <AppIcon name="logout" size={20} color={COLORS.white} />
+          <Text style={styles.destructiveBtnText}>Logout</Text>
         </TouchableOpacity>
       </ScrollView>
     );
@@ -1246,7 +1496,10 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
       {/* Floating Compare Experts Bar (keeps 5-tab bottom navigation unchanged) */}
       {compareIds.length > 0 && (
         <View style={styles.compareBar}>
-          <Text style={styles.compareBarText}>⚖️ {compareIds.length}/4 Experts Selected</Text>
+          <View style={styles.inlineRow}>
+            <AppIcon name="scale" size={16} color={COLORS.accent} />
+            <Text style={styles.compareBarText}>{compareIds.length}/4 Experts Selected</Text>
+          </View>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <TouchableOpacity onPress={() => setCompareIds([])} style={styles.compareClearBtn}>
               <Text style={styles.compareClearText}>Clear</Text>
@@ -1262,12 +1515,12 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
       <View style={styles.bottomBar}>
         {(
           [
-            { key: 'home', label: 'HOME', icon: '🏠' },
-            { key: 'explore', label: 'EXPLORE', icon: '🧭' },
-            { key: 'bookings', label: 'BOOKINGS', icon: '📅' },
-            { key: 'saved', label: 'SAVED', icon: '💚' },
-            { key: 'profile', label: 'PROFILE', icon: '👤' },
-          ] as { key: BottomTab; label: string; icon: string }[]
+            { key: 'home', label: 'HOME', icon: 'home' },
+            { key: 'explore', label: 'EXPLORE', icon: 'explore' },
+            { key: 'bookings', label: 'BOOKINGS', icon: 'bookings' },
+            { key: 'saved', label: 'SAVED', icon: 'saved' },
+            { key: 'profile', label: 'PROFILE', icon: 'profile' },
+          ] as { key: BottomTab; label: string; icon: AppIconName }[]
         ).map((tab) => {
           const active = activeTab === tab.key && !subScreen;
           return (
@@ -1280,7 +1533,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
               }}
             >
               <View style={[styles.bottomDot, active && styles.bottomDotActive]} />
-              <Text style={{ fontSize: active ? 17 : 15 }}>{tab.icon}</Text>
+              <AppIcon name={tab.icon} size={24} color={active ? COLORS.accent : COLORS.muted} />
               <Text style={[styles.bottomLabel, active && styles.bottomLabelActive]}>{tab.label}</Text>
             </TouchableOpacity>
           );
@@ -1398,7 +1651,60 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
                 <Text style={styles.meta}>Delivery: {detailBooking.deliveryMode}</Text>
                 <Text style={styles.meta}>Where: {detailBooking.locationOrMeeting}</Text>
                 <Text style={styles.meta}>Booking Status: {detailBooking.bookingStatus} | Payment: {detailBooking.paymentStatus}</Text>
-                <Text style={[styles.cardTitle, { marginTop: 10 }]}>Status History</Text>
+                <Text style={[styles.cardTitle, { marginTop: 10 }]}>Quick Actions</Text>
+                <View style={[styles.btnRow, { marginTop: 8 }]}>
+                  <TouchableOpacity
+                    style={[styles.outlineBtn, styles.inlineRowCenter]}
+                    onPress={() => {
+                      Linking.openURL('tel:+914448129300').catch(() =>
+                        Alert.alert('Call Support / Expert Desk', '+91 44 4812 9300')
+                      );
+                    }}
+                  >
+                    <AppIcon name="phone" size={16} color={COLORS.black} />
+                    <Text style={styles.outlineBtnText}>Call</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.outlineBtn, styles.inlineRowCenter]}
+                    onPress={() => {
+                      if (detailBooking.deliveryMode === 'Online') {
+                        Alert.alert('Online Consultation Room', detailBooking.locationOrMeeting);
+                      } else {
+                        const q = encodeURIComponent(`${detailBooking.locationOrMeeting}, Chennai`);
+                        Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${q}`).catch(() =>
+                          Alert.alert('Location', detailBooking.locationOrMeeting)
+                        );
+                      }
+                    }}
+                  >
+                    <AppIcon name={detailBooking.deliveryMode === 'Online' ? 'video' : 'pin'} size={16} color={COLORS.black} />
+                    <Text style={styles.outlineBtnText}>
+                      {detailBooking.deliveryMode === 'Online' ? 'Room Link' : 'Directions'}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.outlineBtn, styles.inlineRowCenter]}
+                    onPress={() => {
+                      setNotifications((prev) => [
+                        {
+                          id: `n-rem-${Date.now()}`,
+                          category: 'Reminder',
+                          title: `Reminder Set: ${detailBooking.serviceName}`,
+                          message: `${detailBooking.date} at ${detailBooking.time} with ${detailBooking.expertName}`,
+                          time: 'Just now',
+                          read: false,
+                        },
+                        ...prev,
+                      ]);
+                      Alert.alert('Reminder Added', `We will remind you before ${detailBooking.date} at ${detailBooking.time}.`);
+                    }}
+                  >
+                    <AppIcon name="bell" size={16} color={COLORS.black} />
+                    <Text style={styles.outlineBtnText}>Remind</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <Text style={[styles.cardTitle, { marginTop: 12 }]}>Status History</Text>
                 {detailBooking.statusHistory.map((h, i) => (
                   <Text key={i} style={styles.meta}>• {h.date} — {h.status}: {h.note}</Text>
                 ))}
@@ -1459,6 +1765,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
       <BookingCheckoutModal
         service={checkoutService}
         addresses={addresses}
+        recipients={recipients}
         existingBookings={bookings}
         onClose={() => setCheckoutService(null)}
         onCreated={handleBookingCreated}
@@ -1496,105 +1803,401 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.surfaceBg },
+  root: { flex: 1, backgroundColor: COLORS.black },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: COLORS.white,
-    paddingHorizontal: 16,
+    backgroundColor: COLORS.black,
+    paddingHorizontal: SPACING.md,
     paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 28) + 8 : 12,
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-    ...SHADOW.card,
+    borderBottomColor: 'rgba(255,255,255,0.12)',
   },
-  headerLeft: { flexDirection: 'row', alignItems: 'center' },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
+  headerBackTouch: {
+    minWidth: 48,
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingRight: 8,
+  },
+  headerCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerAlertTouch: {
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  notifBadge: {
+    position: 'absolute',
+    top: 2,
+    right: -2,
+    minWidth: 18,
+    height: 18,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  notifBadgeText: {
+    fontSize: 10,
+    fontFamily: FONTS.extrabold,
+    color: COLORS.black,
+  },
+  inlineRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  inlineRowCenter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  brandBadge: { width: 36, height: 36, borderRadius: 12, backgroundColor: COLORS.brandDark, alignItems: 'center', justifyContent: 'center' },
-  brandBadgeText: { color: COLORS.brandPrimary, fontWeight: '900', fontSize: 13 },
-  headerTitle: { fontSize: 16, fontWeight: '800', color: COLORS.brandDark },
-  headerLoc: { fontSize: 11, color: COLORS.brandSecondary, fontWeight: '600' },
-  backText: { fontSize: 14, fontWeight: '700', color: COLORS.brandDark },
-  notifBtn: { backgroundColor: COLORS.mintLight, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 99, borderWidth: 1, borderColor: COLORS.mintBorder },
-  notifBtnText: { fontSize: 11, fontWeight: '800', color: COLORS.brandDark },
-  scroll: { flex: 1 },
-  scrollContent: { padding: 16, paddingBottom: 32 },
-  hero: { backgroundColor: COLORS.brandDark, borderRadius: 24, padding: 20, marginBottom: 16, borderWidth: 1, borderColor: 'rgba(0,201,154,0.28)', ...SHADOW.floating },
-  heroArt: { width: '100%', height: 146, borderRadius: 16, marginTop: 12, backgroundColor: '#12312B' },
-  aboutArt: { width: 112, height: 112, borderRadius: 22, marginTop: 14, alignSelf: 'center', borderWidth: 2, borderColor: COLORS.brandPrimary },
-  vibeChip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border, borderRadius: 99, paddingHorizontal: 13, paddingVertical: 8, marginRight: 8, ...SHADOW.card },
-  vibeChipActive: { backgroundColor: COLORS.brandDark, borderColor: COLORS.brandPrimary },
+  brandBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandBadgeText: { color: COLORS.black, fontFamily: FONTS.extrabold, fontSize: 13 },
+  headerTitle: { fontSize: 17, fontFamily: FONTS.bold, color: COLORS.white },
+  headerLoc: { fontSize: 12, color: COLORS.muted, fontFamily: FONTS.medium },
+  backText: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.white },
+  notifBtn: {
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADIUS.pill,
+  },
+  notifBtnText: { fontSize: 12, fontFamily: FONTS.bold, color: COLORS.black },
+  scroll: { flex: 1, backgroundColor: COLORS.black },
+  scrollContent: { padding: SPACING.md, paddingBottom: 32, gap: 6 },
+  hero: {
+    backgroundColor: COLORS.accent,
+    borderRadius: RADIUS.card,
+    padding: 20,
+    marginBottom: 8,
+  },
+  heroArt: {
+    width: '100%',
+    height: 146,
+    borderRadius: RADIUS.listItem,
+    marginTop: 12,
+    backgroundColor: COLORS.black,
+  },
+  aboutArt: {
+    width: 112,
+    height: 112,
+    borderRadius: RADIUS.card,
+    marginTop: 14,
+    alignSelf: 'center',
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+  },
+  vibeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginRight: 8,
+    minHeight: 44,
+  },
+  vibeChipActive: { backgroundColor: COLORS.accent },
   vibeEmoji: { fontSize: 16 },
-  vibeLabel: { fontSize: 12, fontWeight: '700', color: COLORS.brandDark },
-  vibeLabelActive: { color: COLORS.mintLight },
-  heroLabel: { color: COLORS.mintLight, fontSize: 11, fontWeight: '700' },
-  heroTitle: { color: COLORS.white, fontSize: 21, fontWeight: '800', marginTop: 4 },
-  heroPillsRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
-  heroPill: { fontSize: 10, fontWeight: '700', color: COLORS.mintLight, backgroundColor: 'rgba(0,201,154,0.18)', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 99, overflow: 'hidden' },
-  searchBarFake: { backgroundColor: COLORS.white, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, marginTop: 14 },
-  searchBarFakeText: { color: COLORS.textMuted, fontSize: 13 },
-  promoBanner: { backgroundColor: COLORS.mintLight, borderRadius: 18, padding: 14, marginBottom: 16, borderWidth: 1, borderColor: COLORS.mintBorder },
-  promoTitle: { fontSize: 13, fontWeight: '800', color: COLORS.brandDark },
-  promoSub: { fontSize: 11, color: COLORS.brandSecondary, marginTop: 3 },
-  sectionTitle: { fontSize: 16, fontWeight: '800', color: COLORS.brandDark, marginBottom: 10, marginTop: 6 },
+  vibeLabel: { fontSize: 12, fontFamily: FONTS.bold, color: COLORS.black },
+  vibeLabelActive: { color: COLORS.black },
+  heroLabel: { color: COLORS.black, fontSize: 12, fontFamily: FONTS.bold, textTransform: 'uppercase', letterSpacing: 0.6 },
+  heroTitle: { color: COLORS.black, fontSize: 28, fontFamily: FONTS.extrabold, marginTop: 4, lineHeight: 34 },
+  heroPillsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
+  heroPillWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.black,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+  },
+  heroPill: {
+    fontSize: 12,
+    fontFamily: FONTS.bold,
+    color: COLORS.white,
+  },
+  searchBarFake: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.listItem,
+    paddingHorizontal: 16,
+    height: 52,
+    marginTop: 14,
+    justifyContent: 'center',
+  },
+  searchBarFakeText: { color: COLORS.textSecondary, fontSize: 14, fontFamily: FONTS.medium },
+  promoBanner: {
+    backgroundColor: COLORS.primary,
+    borderRadius: RADIUS.card,
+    padding: 18,
+    marginBottom: 8,
+  },
+  promoTitle: { fontSize: 16, fontFamily: FONTS.extrabold, color: COLORS.white },
+  promoSub: { fontSize: 13, fontFamily: FONTS.medium, color: COLORS.white, marginTop: 4 },
+  sectionTitle: { fontSize: 18, fontFamily: FONTS.extrabold, color: COLORS.white, marginBottom: 8, marginTop: 8 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  link: { fontSize: 12, fontWeight: '700', color: COLORS.brandSecondary },
-  catCard: { backgroundColor: COLORS.white, borderRadius: 18, padding: 14, marginRight: 10, width: 146, borderWidth: 1, borderColor: COLORS.border, ...SHADOW.card },
-  catIconBox: { width: 38, height: 38, borderRadius: 12, backgroundColor: COLORS.mintLight, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+  link: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.accent },
+  catCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.card,
+    padding: 16,
+    marginRight: 8,
+    width: 148,
+    alignItems: 'center',
+  },
+  catIconBox: {
+    width: 52,
+    height: 52,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  quickActionCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
   catIconText: { fontSize: 18 },
-  catTag: { fontSize: 10, fontWeight: '800', color: COLORS.brandDark, backgroundColor: COLORS.mintLight, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 99 },
-  catName: { fontSize: 13, fontWeight: '700', color: COLORS.textPrimary, marginTop: 8 },
-  modeGrid: { flexDirection: 'row', gap: 9, marginBottom: 16 },
-  modeCard: { flex: 1, backgroundColor: COLORS.white, borderRadius: 18, padding: 12, borderWidth: 1, borderColor: COLORS.border, justifyContent: 'space-between', ...SHADOW.card },
+  catTag: {
+    fontSize: 11,
+    fontFamily: FONTS.bold,
+    color: COLORS.black,
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+  },
+  catName: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.black, marginTop: 8, textAlign: 'center' },
+  modeGrid: { flexDirection: 'row', gap: 8, marginBottom: 8 },
+  modeCard: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.card,
+    padding: 14,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   modeIcon: { fontSize: 18, marginBottom: 4 },
-  modeCardActive: { backgroundColor: COLORS.brandDark, borderColor: COLORS.brandDark },
-  modeTitle: { fontSize: 11, fontWeight: '800', color: COLORS.brandDark },
-  modeTitleActive: { color: COLORS.white },
-  modeSub: { fontSize: 10, color: COLORS.textSecondary, marginTop: 4 },
-  modeSubActive: { color: COLORS.mintLight },
-  card: { backgroundColor: COLORS.white, borderRadius: 18, padding: 15, marginBottom: 12, borderWidth: 1, borderColor: COLORS.border, ...SHADOW.card },
-  docRow: { flexDirection: 'row', alignItems: 'center', gap: 11, flex: 1 },
-  avatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: COLORS.brandDark, alignItems: 'center', justifyContent: 'center' },
-  avatarImg: { width: 46, height: 46, borderRadius: 23, borderWidth: 2, borderColor: COLORS.brandPrimary, backgroundColor: COLORS.mintLight },
-  avatarImgLg: { width: 58, height: 58, borderRadius: 29, borderWidth: 2, borderColor: COLORS.brandPrimary, backgroundColor: COLORS.mintLight },
-  avatarText: { color: COLORS.brandPrimary, fontWeight: '800', fontSize: 14 },
-  cardTitle: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary },
-  subGreen: { fontSize: 12, fontWeight: '700', color: COLORS.brandSecondary, marginTop: 2 },
-  meta: { fontSize: 12, color: COLORS.textSecondary, marginTop: 3 },
-  badge: { fontSize: 10, fontWeight: '800', color: COLORS.brandDark, backgroundColor: COLORS.mintLight, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 99, alignSelf: 'flex-start' },
-  mono: { fontSize: 11, fontWeight: '800', color: COLORS.brandSecondary },
-  price: { fontSize: 16, fontWeight: '800', color: COLORS.brandDark },
-  input: { backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 11, fontSize: 13, color: COLORS.textPrimary },
-  chip: { backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border, borderRadius: 99, paddingHorizontal: 13, paddingVertical: 7, marginRight: 6 },
-  chipActive: { backgroundColor: COLORS.brandPrimary, borderColor: COLORS.brandPrimary },
-  chipText: { fontSize: 12, fontWeight: '600', color: COLORS.textSecondary },
-  chipTextActive: { color: COLORS.brandDark, fontWeight: '800' },
-  miniPill: { backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
-  miniPillText: { fontSize: 11, fontWeight: '600', color: COLORS.textSecondary },
-  btnRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
-  outlineBtn: { flex: 1, borderWidth: 1.5, borderColor: COLORS.mintBorder, backgroundColor: COLORS.white, borderRadius: 14, paddingVertical: 11, alignItems: 'center' },
-  outlineBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.brandDark },
-  solidBtn: { flex: 1, backgroundColor: COLORS.brandPrimary, borderRadius: 14, paddingVertical: 12, alignItems: 'center', ...SHADOW.glow },
-  solidBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.brandDark },
-  quoteBox: { backgroundColor: COLORS.amberBg, borderRadius: 14, padding: 12, marginTop: 8 },
-  quoteTitle: { fontSize: 13, fontWeight: '800', color: COLORS.amberText },
-  bottomBar: { flexDirection: 'row', backgroundColor: COLORS.white, borderTopWidth: 2, borderTopColor: COLORS.brandPrimary, borderLeftWidth: 1, borderRightWidth: 1, borderColor: COLORS.mintBorder, paddingTop: 10, paddingBottom: Platform.OS === 'ios' ? 18 : 12, paddingHorizontal: 6, ...SHADOW.floating },
-  bottomItem: { flex: 1, alignItems: 'center', gap: 4, borderRadius: 12, paddingVertical: 4 },
-  bottomDot: { width: 20, height: 4, borderRadius: 99, backgroundColor: 'transparent' },
-  bottomDotActive: { backgroundColor: COLORS.brandPrimary },
-  bottomLabel: { fontSize: 10, fontWeight: '700', color: COLORS.textMuted },
-  bottomLabelActive: { color: COLORS.brandDark, fontWeight: '800' },
-  modalBg: { flex: 1, backgroundColor: 'rgba(11,31,27,0.55)', justifyContent: 'flex-end' },
-  modalCard: { backgroundColor: COLORS.mintBg, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderTopWidth: 4, borderLeftWidth: 1.5, borderRightWidth: 1.5, borderTopColor: COLORS.brandPrimary, borderLeftColor: COLORS.mintBorder, borderRightColor: COLORS.mintBorder, padding: 20, maxHeight: '86%', ...SHADOW.floating },
-  comparePill: { borderWidth: 1, borderColor: COLORS.mintBorder, backgroundColor: COLORS.mintLight, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 5, marginLeft: 6 },
-  comparePillActive: { backgroundColor: COLORS.brandDark, borderColor: COLORS.brandDark },
-  comparePillText: { fontSize: 10, fontWeight: '800', color: COLORS.brandDark },
-  comparePillTextActive: { color: COLORS.brandPrimary },
-  compareBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: COLORS.brandDark, paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: 2, borderTopColor: COLORS.brandPrimary },
-  compareBarText: { color: COLORS.white, fontSize: 12, fontWeight: '800' },
-  compareClearBtn: { borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)', borderRadius: 9, paddingHorizontal: 10, paddingVertical: 6 },
-  compareClearText: { color: COLORS.mintLight, fontSize: 11, fontWeight: '700' },
-  compareOpenBtn: { backgroundColor: COLORS.brandPrimary, borderRadius: 9, paddingHorizontal: 12, paddingVertical: 6 },
-  compareOpenText: { color: COLORS.brandDark, fontSize: 11, fontWeight: '800' },
+  modeCardActive: { backgroundColor: COLORS.accent },
+  modeTitle: { fontSize: 12, fontFamily: FONTS.extrabold, color: COLORS.black, textAlign: 'center' },
+  modeTitleActive: { color: COLORS.black },
+  modeSub: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.textSecondary, marginTop: 4, textAlign: 'center' },
+  modeSubActive: { color: COLORS.black },
+  card: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.card,
+    padding: 18,
+    marginBottom: 8,
+  },
+  listCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.listItem,
+    padding: 16,
+    marginBottom: 8,
+  },
+  listRowLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  listIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  docRow: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
+  avatar: {
+    width: 46,
+    height: 46,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarImg: {
+    width: 46,
+    height: 46,
+    borderRadius: RADIUS.pill,
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.surface,
+  },
+  avatarImgLg: {
+    width: 58,
+    height: 58,
+    borderRadius: RADIUS.pill,
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.surface,
+  },
+  avatarText: { color: COLORS.black, fontFamily: FONTS.extrabold, fontSize: 14 },
+  cardTitle: { fontSize: 15, fontFamily: FONTS.bold, color: COLORS.black },
+  subGreen: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.primary, marginTop: 2 },
+  meta: { fontSize: 13, fontFamily: FONTS.regular, color: COLORS.textSecondary, marginTop: 3 },
+  badge: {
+    fontSize: 12,
+    fontFamily: FONTS.bold,
+    color: COLORS.black,
+    backgroundColor: COLORS.accent,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: RADIUS.pill,
+    alignSelf: 'flex-start',
+  },
+  mono: { fontSize: 12, fontFamily: FONTS.bold, color: COLORS.primary },
+  price: { fontSize: 20, fontFamily: FONTS.extrabold, color: COLORS.black },
+  input: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.surface,
+    borderRadius: RADIUS.listItem,
+    paddingHorizontal: 16,
+    height: 52,
+    fontSize: 14,
+    fontFamily: FONTS.medium,
+    color: COLORS.black,
+  },
+  chip: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    marginRight: 8,
+    minHeight: 38,
+    justifyContent: 'center',
+  },
+  chipActive: { backgroundColor: COLORS.accent },
+  chipText: { fontSize: 12, fontFamily: FONTS.bold, color: COLORS.black },
+  chipTextActive: { color: COLORS.black, fontFamily: FONTS.extrabold },
+  miniPill: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  miniPillText: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.black },
+  btnRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  outlineBtn: {
+    flex: 1,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.pill,
+    height: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  outlineBtnText: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.black },
+  solidBtn: {
+    flex: 1,
+    backgroundColor: COLORS.primary,
+    borderRadius: RADIUS.pill,
+    height: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  solidBtnText: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.white },
+  destructiveBtn: {
+    flex: 1,
+    backgroundColor: COLORS.destructive,
+    borderRadius: RADIUS.pill,
+    height: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  destructiveBtnText: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.white },
+  quoteBox: { backgroundColor: COLORS.surface, borderRadius: RADIUS.listItem, padding: 14, marginTop: 8 },
+  quoteTitle: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.black },
+  bottomBar: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.black,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.12)',
+    paddingTop: 10,
+    paddingBottom: Platform.OS === 'ios' ? 20 : 12,
+    paddingHorizontal: 6,
+  },
+  bottomItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 48 },
+  bottomDot: { width: 20, height: 4, borderRadius: RADIUS.pill, backgroundColor: 'transparent' },
+  bottomDotActive: { backgroundColor: COLORS.accent },
+  bottomLabel: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.muted },
+  bottomLabelActive: { color: COLORS.accent, fontFamily: FONTS.bold },
+  modalBg: {
+    flex: 1,
+    backgroundColor: COLORS.scrim,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '88%',
+    maxWidth: 360,
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.dialog,
+    padding: 24,
+    maxHeight: '86%',
+  },
+  comparePill: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginLeft: 6,
+  },
+  comparePillActive: { backgroundColor: COLORS.accent },
+  comparePillText: { fontSize: 12, fontFamily: FONTS.bold, color: COLORS.black },
+  comparePillTextActive: { color: COLORS.black },
+  compareBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.black,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.14)',
+  },
+  compareBarText: { color: COLORS.white, fontSize: 13, fontFamily: FONTS.bold },
+  compareClearBtn: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  compareClearText: { color: COLORS.black, fontSize: 12, fontFamily: FONTS.bold },
+  compareOpenBtn: {
+    backgroundColor: COLORS.primary,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  compareOpenText: { color: COLORS.white, fontSize: 12, fontFamily: FONTS.bold },
 });

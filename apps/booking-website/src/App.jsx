@@ -27,7 +27,7 @@ import {
   RescheduleModal,
   ExpertProfileModal,
 } from './components/BookingAndRescheduleModals';
-import { api, getSavedSession, clearSession } from './services/apiClient';
+import { api, getSavedSession, clearSession, verifyStoredSession } from './services/apiClient';
 
 export default function App() {
   const [page, setPage] = useState('home'); // home | explore | compare | bookings | saved | notifications | account | support | request
@@ -144,6 +144,45 @@ export default function App() {
       setLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (checkoutService && (!user || !getSavedSession()?.token)) {
+      setCheckoutService(null);
+      showToast('Please sign in to book this service.');
+      setAuthOpen(true);
+    }
+  }, [checkoutService, user]);
+
+  useEffect(() => {
+    if (rescheduleBooking && (!user || !getSavedSession()?.token)) {
+      setRescheduleBooking(null);
+      showToast('Please sign in to reschedule this booking.');
+      setAuthOpen(true);
+    }
+  }, [rescheduleBooking, user]);
+
+  useEffect(() => {
+    verifyStoredSession().then((verifiedUser) => {
+      setUser(verifiedUser);
+    });
+  }, []);
+
+  const requireAuth = (actionLabel, fn) => {
+    if (!user || !getSavedSession()?.token) {
+      showToast(`Please sign in to ${actionLabel}.`);
+      setAuthOpen(true);
+      return;
+    }
+    fn();
+  };
+
+  const openCheckout = (srv) => {
+    requireAuth('book this service', () => setCheckoutService(srv));
+  };
+
+  const openReschedule = (bk) => {
+    requireAuth('reschedule this booking', () => setRescheduleBooking(bk));
+  };
 
   useEffect(() => {
     loadAllFromBackend();
@@ -291,6 +330,11 @@ export default function App() {
   const handleCreateServiceRequest = async (e) => {
     e.preventDefault();
     if (!reqTitle.trim() || !reqDesc.trim()) return;
+    if (!user || !getSavedSession()?.token) {
+      showToast('Please sign in to submit a service request.');
+      setAuthOpen(true);
+      return;
+    }
     try {
       await api('/api/v1/service-requests', {
         method: 'POST',
@@ -1030,7 +1074,13 @@ export default function App() {
 
       {/* Modals */}
       <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} onSuccess={(u) => { setUser(u); showToast(`Signed in as ${u.name}`); }} defaultLocality={selectedLocality} />
-      <BookingCheckoutModal service={checkoutService} user={user} locality={selectedLocality} onClose={() => setCheckoutService(null)} onCreated={() => { loadAllFromBackend(); setPage('bookings'); }} />
+      <BookingCheckoutModal
+        service={user && getSavedSession()?.token ? checkoutService : null}
+        user={user}
+        locality={selectedLocality}
+        onClose={() => setCheckoutService(null)}
+        onCreated={() => { loadAllFromBackend(); setPage('bookings'); }}
+      />
       <RescheduleModal booking={rescheduleBooking} user={user} onClose={() => setRescheduleBooking(null)} onRescheduled={() => { showToast('Booking rescheduled & notifications sent!'); loadAllFromBackend(); }} />
       <ExpertProfileModal
         expert={selectedExpert}

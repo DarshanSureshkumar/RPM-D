@@ -9,7 +9,8 @@ import {
   StyleSheet,
   Alert,
 } from 'react-native';
-import { COLORS } from '../theme';
+import { COLORS, FONTS, RADIUS } from '../theme';
+import { AppIcon } from './AppIcon';
 import {
   BookingModel,
   DeliveryMode,
@@ -19,9 +20,17 @@ import {
 } from '../types/marketplace';
 import { VALID_COUPONS } from '../data/marketplaceData';
 
+export interface SavedRecipient {
+  id: string;
+  name: string;
+  relation: string;
+  phone: string;
+}
+
 interface Props {
   service: ServiceOffering | null;
   addresses: SavedAddress[];
+  recipients?: SavedRecipient[];
   existingBookings: CustomerBooking[];
   onClose: () => void;
   onCreated: (booking: CustomerBooking) => void;
@@ -30,11 +39,13 @@ interface Props {
 export function BookingCheckoutModal({
   service,
   addresses,
+  recipients = [],
   existingBookings,
   onClose,
   onCreated,
 }: Props) {
   const [step, setStep] = useState<1 | 2 | 3>(1); // 1: Model/Mode/Slot, 2: Checkout & Payment, 3: Confirmed
+  const [bookingForId, setBookingForId] = useState<string>('self');
   const [bookingModel, setBookingModel] = useState<BookingModel>('Scheduled Appointment');
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>('Online');
   const [selectedDate, setSelectedDate] = useState('');
@@ -51,6 +62,7 @@ export function BookingCheckoutModal({
   useEffect(() => {
     if (!service) return;
     setStep(1);
+    setBookingForId('self');
     setBookingModel(service.bookingModels[0] || 'Scheduled Appointment');
     setDeliveryMode(service.deliveryModes[0] || 'Online');
     setSelectedDate(service.availableDates[0] || '10 Dec 2026');
@@ -309,6 +321,27 @@ export function BookingCheckoutModal({
                   </>
                 )}
 
+                <Text style={styles.label}>Booking For</Text>
+                <View style={styles.wrap}>
+                  <TouchableOpacity
+                    onPress={() => setBookingForId('self')}
+                    style={[styles.chip, bookingForId === 'self' && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, bookingForId === 'self' && styles.chipTextActive]}>Myself</Text>
+                  </TouchableOpacity>
+                  {recipients.map((r) => (
+                    <TouchableOpacity
+                      key={r.id}
+                      onPress={() => setBookingForId(r.id)}
+                      style={[styles.chip, bookingForId === r.id && styles.chipActive]}
+                    >
+                      <Text style={[styles.chipText, bookingForId === r.id && styles.chipTextActive]}>
+                        {r.name} ({r.relation})
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
                 <TouchableOpacity style={styles.primaryBtn} onPress={handleProceedStep1}>
                   <Text style={styles.primaryBtnText}>
                     {isQuote ? 'Review Quotation Request' : 'Continue to Checkout'}
@@ -329,6 +362,27 @@ export function BookingCheckoutModal({
 
                 {!isQuote && (
                   <>
+                    <Text style={styles.label}>Tap to Apply Offer</Text>
+                    <View style={[styles.wrap, { marginBottom: 8 }]}>
+                      {Object.entries(VALID_COUPONS).map(([code, meta]) => {
+                        const active = appliedCoupon === code;
+                        return (
+                          <TouchableOpacity
+                            key={code}
+                            onPress={() => {
+                              setCouponInput(code);
+                              setAppliedCoupon(code);
+                            }}
+                            style={[styles.chip, active && styles.chipActive, { flexDirection: 'row', alignItems: 'center', gap: 5 }]}
+                          >
+                            <AppIcon name={active ? 'check' : 'tag'} size={14} color={active ? COLORS.white : COLORS.black} />
+                            <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                              {code} ({meta.discountPct}% off)
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
                     <View style={styles.couponRow}>
                       <TextInput
                         value={couponInput}
@@ -399,7 +453,7 @@ export function BookingCheckoutModal({
             {step === 3 && createdBooking && (
               <View style={{ alignItems: 'center', paddingVertical: 10 }}>
                 <View style={styles.successCircle}>
-                  <Text style={{ color: COLORS.white, fontSize: 22, fontWeight: '800' }}>✓</Text>
+                  <AppIcon name="check" size={24} color={COLORS.black} />
                 </View>
                 <Text style={styles.confirmTitle}>
                   {isQuote ? 'Quotation Request Submitted' : 'Booking Confirmed!'}
@@ -426,43 +480,43 @@ export function BookingCheckoutModal({
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: COLORS.white, borderTopLeftRadius: 22, borderTopRightRadius: 22, maxHeight: '90%' },
-  sheetHeader: { flexDirection: 'row', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: COLORS.border },
-  sheetTitle: { fontSize: 16, fontWeight: '800', color: COLORS.textPrimary },
-  sheetSub: { fontSize: 12, color: COLORS.textSecondary, marginTop: 2 },
-  closeBtn: { padding: 6 },
-  closeText: { fontSize: 16, color: COLORS.textMuted, fontWeight: '700' },
-  sheetBody: { padding: 16, paddingBottom: 32 },
-  label: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary, marginTop: 12, marginBottom: 6 },
+  backdrop: { flex: 1, backgroundColor: COLORS.scrim, justifyContent: 'flex-end' },
+  sheet: { backgroundColor: COLORS.white, borderTopLeftRadius: RADIUS.dialog, borderTopRightRadius: RADIUS.dialog, maxHeight: '90%' },
+  sheetHeader: { flexDirection: 'row', alignItems: 'center', padding: 20, borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  sheetTitle: { fontFamily: FONTS.extrabold, fontSize: 20, color: COLORS.black },
+  sheetSub: { fontFamily: FONTS.medium, fontSize: 13, color: COLORS.textSecondary, marginTop: 2 },
+  closeBtn: { minWidth: 40, minHeight: 40, borderRadius: 20, backgroundColor: COLORS.surface, alignItems: 'center', justifyContent: 'center' },
+  closeText: { fontFamily: FONTS.bold, fontSize: 15, color: COLORS.black },
+  sheetBody: { padding: 24, paddingBottom: 32 },
+  label: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.black, marginTop: 12, marginBottom: 6 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: COLORS.surfaceBg },
-  chipActive: { backgroundColor: COLORS.brandPrimary, borderColor: COLORS.brandPrimary },
-  chipText: { fontSize: 12, fontWeight: '600', color: COLORS.textSecondary },
-  chipTextActive: { color: COLORS.white },
-  box: { backgroundColor: COLORS.surfaceBg, borderRadius: 14, padding: 12, marginTop: 12, borderWidth: 1, borderColor: COLORS.border },
-  boxTitle: { fontSize: 12, fontWeight: '800', color: COLORS.textPrimary, marginBottom: 6 },
-  meta: { fontSize: 12, color: COLORS.textSecondary, marginTop: 2 },
-  addrRow: { padding: 10, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white, marginTop: 6 },
-  addrRowActive: { borderColor: COLORS.brandPrimary, backgroundColor: COLORS.mintBg },
-  addrTitle: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary },
-  input: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 11, paddingHorizontal: 12, paddingVertical: 9, fontSize: 13, backgroundColor: COLORS.surfaceBg },
+  chip: { borderRadius: RADIUS.pill, paddingHorizontal: 14, minHeight: 40, justifyContent: 'center', backgroundColor: COLORS.surface },
+  chipActive: { backgroundColor: COLORS.primary },
+  chipText: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.black },
+  chipTextActive: { fontFamily: FONTS.bold, color: COLORS.white },
+  box: { backgroundColor: COLORS.surface, borderRadius: RADIUS.listItem, padding: 14, marginTop: 12 },
+  boxTitle: { fontFamily: FONTS.extrabold, fontSize: 13, color: COLORS.black, marginBottom: 6 },
+  meta: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textSecondary, marginTop: 2 },
+  addrRow: { padding: 12, borderRadius: RADIUS.listItem, backgroundColor: COLORS.surface, marginTop: 6 },
+  addrRowActive: { backgroundColor: COLORS.accent },
+  addrTitle: { fontFamily: FONTS.bold, fontSize: 13, color: COLORS.black },
+  input: { height: 52, borderWidth: 2, borderColor: 'transparent', borderRadius: RADIUS.input, paddingHorizontal: 16, fontFamily: FONTS.medium, fontSize: 14, backgroundColor: COLORS.surface, color: COLORS.black },
   couponRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
-  applyBtn: { backgroundColor: COLORS.brandSecondary, borderRadius: 11, paddingHorizontal: 16, justifyContent: 'center' },
-  applyBtnText: { color: COLORS.white, fontSize: 12, fontWeight: '700' },
+  applyBtn: { backgroundColor: COLORS.black, borderRadius: RADIUS.pill, paddingHorizontal: 18, height: 52, justifyContent: 'center' },
+  applyBtnText: { fontFamily: FONTS.bold, color: COLORS.accent, fontSize: 13 },
   priceRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
-  priceVal: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary },
+  priceVal: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.black },
   totalRow: { borderTopWidth: 1, borderTopColor: COLORS.border, paddingTop: 8, marginTop: 8 },
-  totalLbl: { fontSize: 14, fontWeight: '800', color: COLORS.brandDark },
-  totalVal: { fontSize: 15, fontWeight: '800', color: COLORS.brandPrimary },
-  errorBox: { backgroundColor: COLORS.redBg, padding: 10, borderRadius: 10, marginTop: 10 },
-  errorText: { fontSize: 12, color: COLORS.redText, fontWeight: '600' },
-  btnRow: { flexDirection: 'row', gap: 10, marginTop: 18 },
-  primaryBtn: { backgroundColor: COLORS.brandPrimary, borderRadius: 13, paddingVertical: 13, alignItems: 'center', marginTop: 16 },
-  primaryBtnText: { color: COLORS.white, fontSize: 13, fontWeight: '700' },
-  secondaryBtn: { flex: 1, borderWidth: 1, borderColor: COLORS.border, borderRadius: 13, paddingVertical: 13, alignItems: 'center' },
-  secondaryBtnText: { color: COLORS.textPrimary, fontSize: 13, fontWeight: '700' },
-  successCircle: { width: 52, height: 52, borderRadius: 26, backgroundColor: COLORS.brandPrimary, alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
-  confirmTitle: { fontSize: 18, fontWeight: '800', color: COLORS.textPrimary },
-  confirmSub: { fontSize: 12, color: COLORS.brandSecondary, fontWeight: '600', marginTop: 4 },
+  totalLbl: { fontFamily: FONTS.extrabold, fontSize: 14, color: COLORS.black },
+  totalVal: { fontFamily: FONTS.extrabold, fontSize: 16, color: COLORS.primary },
+  errorBox: { backgroundColor: COLORS.redBg, padding: 12, borderRadius: RADIUS.listItem, marginTop: 10 },
+  errorText: { fontFamily: FONTS.bold, fontSize: 12, color: COLORS.destructive },
+  btnRow: { flexDirection: 'row', gap: 8, marginTop: 18 },
+  primaryBtn: { height: 52, backgroundColor: COLORS.primary, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center', marginTop: 16 },
+  primaryBtnText: { fontFamily: FONTS.bold, color: COLORS.white, fontSize: 14 },
+  secondaryBtn: { flex: 1, height: 52, backgroundColor: COLORS.surface, borderRadius: RADIUS.pill, alignItems: 'center', justifyContent: 'center' },
+  secondaryBtnText: { fontFamily: FONTS.bold, color: COLORS.black, fontSize: 14 },
+  successCircle: { width: 56, height: 56, borderRadius: 28, backgroundColor: COLORS.accent, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  confirmTitle: { fontFamily: FONTS.extrabold, fontSize: 20, color: COLORS.black },
+  confirmSub: { fontFamily: FONTS.semibold, fontSize: 13, color: COLORS.primary, marginTop: 4 },
 });

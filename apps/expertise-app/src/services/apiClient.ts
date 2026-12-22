@@ -1,17 +1,38 @@
 import { NativeModules } from 'react-native';
 
+function extractHost(raw?: string | null): string | null {
+  if (!raw) return null;
+  const cleaned = String(raw).replace(/^https?:\/\//i, '').replace(/^exp:\/\//i, '');
+  const host = cleaned.split(':')[0]?.split('/')[0]?.trim();
+  if (host && host !== 'localhost' && host !== '127.0.0.1') return host;
+  return null;
+}
+
 function resolveApiBaseUrl(): string {
-  if (process.env.EXPO_PUBLIC_API_BASE_URL) return process.env.EXPO_PUBLIC_API_BASE_URL;
+  // 1. Always prefer live Expo Go / Metro host IP FIRST so Wi-Fi DHCP IP changes never break sync!
   try {
-    const scriptUrl: string | undefined = NativeModules?.SourceCode?.scriptURL;
-    const match = scriptUrl?.match(/^https?:\/\/([^:/]+)/i);
-    if (match && match[1] && match[1] !== 'localhost' && match[1] !== '127.0.0.1') {
-      return `http://${match[1]}:8080`;
-    }
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const Constants = require('expo-constants')?.default;
+    const hostFromExpo =
+      extractHost(Constants?.expoConfig?.hostUri) ||
+      extractHost(Constants?.manifest2?.extra?.expoGo?.debuggerHost) ||
+      extractHost(Constants?.manifest?.debuggerHost);
+    if (hostFromExpo) return `http://${hostFromExpo}:8080`;
   } catch {
-    // Fallback below
+    // Ignore if expo-constants unavailable
   }
-  return 'http://192.168.1.41:8080';
+
+  try {
+    const hostFromScript = extractHost(NativeModules?.SourceCode?.scriptURL);
+    if (hostFromScript) return `http://${hostFromScript}:8080`;
+  } catch {
+    // Ignore
+  }
+
+  // 2. Fallback to env var (for standalone APK builds where Metro is not attached)
+  if (process.env.EXPO_PUBLIC_API_BASE_URL) return process.env.EXPO_PUBLIC_API_BASE_URL;
+
+  return 'http://192.168.1.40:8080';
 }
 
 export const API_BASE_URL = resolveApiBaseUrl();

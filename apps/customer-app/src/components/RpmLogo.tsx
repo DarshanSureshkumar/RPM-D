@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { COLORS } from '../theme';
+import { COLORS, FONTS } from '../theme';
 
 interface RpmLogoProps {
   variant?: 'light' | 'dark';
@@ -32,7 +32,7 @@ export function RpmLogo({
             width: box,
             height: box,
             borderRadius: radius,
-            backgroundColor: isDarkBg ? COLORS.brandPrimary : COLORS.brandDark,
+            backgroundColor: isDarkBg ? COLORS.accent : COLORS.black,
           },
         ]}
       >
@@ -43,7 +43,7 @@ export function RpmLogo({
               width: Math.round(box * 0.56),
               height: Math.round(box * 0.56),
               borderRadius: Math.round(box * 0.28),
-              borderColor: isDarkBg ? COLORS.brandDark : COLORS.brandPrimary,
+              borderColor: isDarkBg ? COLORS.black : COLORS.accent,
             },
           ]}
         >
@@ -51,7 +51,7 @@ export function RpmLogo({
             style={[
               styles.centerDot,
               {
-                backgroundColor: isDarkBg ? COLORS.white : COLORS.mintLight,
+                backgroundColor: isDarkBg ? COLORS.primary : COLORS.white,
               },
             ]}
           />
@@ -65,7 +65,7 @@ export function RpmLogo({
               styles.wordmark,
               {
                 fontSize: size === 'sm' ? 16 : size === 'lg' ? 24 : 18,
-                color: isDarkBg ? COLORS.white : COLORS.brandDark,
+                color: isDarkBg ? COLORS.white : COLORS.black,
               },
             ]}
           >
@@ -75,7 +75,7 @@ export function RpmLogo({
             <Text
               style={[
                 styles.subtitle,
-                { color: isDarkBg ? COLORS.mintLight : COLORS.brandSecondary },
+                { color: isDarkBg ? COLORS.accent : COLORS.primary },
               ]}
             >
               {subtitle}
@@ -92,6 +92,6 @@ const styles = StyleSheet.create({
   symbol: { alignItems: 'center', justifyContent: 'center' },
   innerRing: { borderWidth: 3, alignItems: 'center', justifyContent: 'center' },
   centerDot: { width: 7, height: 7, borderRadius: 4 },
-  wordmark: { fontWeight: '900', letterSpacing: 0.6 },
-  subtitle: { fontSize: 9, fontWeight: '800', letterSpacing: 1.1, marginTop: -1 },
+  wordmark: { fontFamily: FONTS.extrabold, fontWeight: '900', letterSpacing: 0.6 },
+  subtitle: { fontFamily: FONTS.bold, fontSize: 9, letterSpacing: 1.1, marginTop: -1 },
 });

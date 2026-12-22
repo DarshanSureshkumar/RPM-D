@@ -47,7 +47,7 @@ import {
   INITIAL_ACTIVITY_LOGS,
   INITIAL_POLICIES,
 } from '../data/adminMockData';
-import { apiRequest, loginAdminJwt } from '../services/apiClient';
+import { apiRequest, getStoredAdminSession, loginAdminJwt } from '../services/apiClient';
 
 const STORAGE_KEY = 'rpm_dscheduling_chennai_v3';
 
@@ -683,28 +683,45 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
         addToast('Permission denied: requires provider.verify.', 'error');
         return;
       }
-      setProviders((prev) =>
-        prev.map((p) => {
-          if (p.id !== id) return p;
-          logActivity('Provider Verification', `${p.code} (${p.name})`, p.verificationStatus, decision, reason);
-          apiRequest(`/api/v1/providers/${id}/verify`, {
+      const targetProv = providers.find((p) => p.id === id);
+      if (!targetProv) return;
+      const session = getStoredAdminSession();
+      const actorName = session?.name || 'Darshan';
+      const actorRole = session?.roleLabel || currentRole;
+      const nowIso = new Date().toISOString();
+
+      void (async () => {
+        try {
+          const updated = await apiRequest<Provider>(`/api/v1/providers/${id}/verify`, {
             method: 'PATCH',
-            body: JSON.stringify({ decision, reason, actor: 'Kavya Sharma', role: currentRole }),
-          }).catch(() => {});
-          return {
-            ...p,
-            verificationStatus: decision,
-            accountStatus: decision === 'Approved' ? 'Active' : p.accountStatus,
-            verificationHistory: [
-              { date: '09 Dec 2026', reviewer: `Kavya Sharma (${currentRole})`, decision, reason },
-              ...p.verificationHistory,
-            ],
-          };
-        })
-      );
-      addToast(`Provider verification marked ${decision}.`, 'success');
+            body: JSON.stringify({ decision, reason, actor: actorName, role: actorRole }),
+          });
+          setProviders((prev) =>
+            prev.map((p) => {
+              if (p.id !== id) return p;
+              if (updated && updated.id) return { ...p, ...updated };
+              return {
+                ...p,
+                verificationStatus: decision,
+                accountStatus: decision === 'Approved' ? 'Active' : p.accountStatus,
+                verificationHistory: [
+                  { date: nowIso.slice(0, 10), timestamp: nowIso, reviewer: `${actorName} (${actorRole})`, fromStatus: p.verificationStatus, decision, reason },
+                  ...p.verificationHistory,
+                ],
+              };
+            })
+          );
+          if (decision !== 'Approved') {
+            setServices((prev) => prev.map((s) => (s.providerId === id ? { ...s, published: false } : s)));
+          }
+          logActivity('Provider Verification', `${targetProv.code} (${targetProv.name})`, targetProv.verificationStatus, decision, reason);
+          addToast(`Provider verification marked ${decision}.`, 'success');
+        } catch (err: any) {
+          addToast(err?.message || 'Verification decision rejected by backend.', 'error');
+        }
+      })();
     },
-    [hasPermission, currentRole, logActivity, addToast]
+    [hasPermission, providers, currentRole, logActivity, addToast]
   );
 
   const restrictAccount = useCallback(
@@ -719,13 +736,21 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
           })
         );
       } else {
+        const nextProvStatus = restrict ? 'Suspended' : 'Active';
+        apiRequest(`/api/v1/providers/${id}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ accountStatus: nextProvStatus, reason }),
+        }).catch(() => {});
         setProviders((prev) =>
           prev.map((p) => {
             if (p.id !== id) return p;
-            logActivity(restrict ? 'Restricted Provider' : 'Reactivated Provider', `${p.code} (${p.name})`, p.accountStatus, next, reason);
-            return { ...p, accountStatus: next, restrictionReason: restrict ? reason : undefined };
+            logActivity(restrict ? 'Restricted Provider' : 'Reactivated Provider', `${p.code} (${p.name})`, p.accountStatus, nextProvStatus, reason);
+            return { ...p, accountStatus: nextProvStatus as Provider['accountStatus'], restrictionReason: restrict ? reason : undefined };
           })
         );
+        if (restrict) {
+          setServices((prev) => prev.map((s) => (s.providerId === id ? { ...s, published: false } : s)));
+        }
       }
       addToast(`Account status updated to ${next}.`, 'info');
     },

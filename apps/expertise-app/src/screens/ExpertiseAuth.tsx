@@ -244,16 +244,25 @@ export function ExpertiseAuth({ onLogin }: Props) {
     }
   };
 
-  // 3. Pick Document File (PDF / Image) and read actual bytes as Base64 Data URL for Admin Panel viewer
+  // 3. Pick Document File (PDF / Image) with strict type & 5 MB size validation
   const handlePickDocumentFile = async (docId: string) => {
     try {
       const res = await DocumentPicker.getDocumentAsync({
-        type: ['application/pdf', 'image/*'],
+        type: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
         copyToCacheDirectory: true,
       });
       if (!res.canceled && res.assets && res.assets[0]) {
         const file = res.assets[0];
         const mime = inferMimeType(file.name, file.mimeType);
+        const allowedMimes = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+        if (!allowedMimes.includes(mime)) {
+          Alert.alert('Unsupported File Type', 'Only PDF, JPG, PNG, and WEBP verification documents are allowed.');
+          return;
+        }
+        if (file.size && file.size > 5 * 1024 * 1024) {
+          Alert.alert('File Too Large', 'Each verification document must be 5 MB or smaller.');
+          return;
+        }
         const dataUrl = await readLocalUriAsDataUrl(file.uri, mime);
         if (!dataUrl) {
           Alert.alert('File Read Error', 'Could not read the selected file bytes. Please try another PDF or use Upload Photo Scan.');
