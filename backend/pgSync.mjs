@@ -175,6 +175,8 @@ CREATE TABLE IF NOT EXISTS rpm_activity_logs (
 ALTER TABLE rpm_expertise ADD COLUMN IF NOT EXISTS category_id TEXT;
 ALTER TABLE rpm_bookings ADD COLUMN IF NOT EXISTS customer_id TEXT;
 ALTER TABLE rpm_service_requests ADD COLUMN IF NOT EXISTS customer_id TEXT;
+ALTER TABLE rpm_providers ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE rpm_providers ADD COLUMN IF NOT EXISTS role TEXT DEFAULT 'PROVIDER';
 
 DO $$
 BEGIN
@@ -331,11 +333,14 @@ export function syncDbToPostgres(db) {
         for (const p of snapshot.providers || []) {
           providerIds.add(String(p.id));
           await client.query(
-            `INSERT INTO rpm_providers (id, name, email, phone, category, title, qualifications, experience_years, city, verification_status, account_status, rating, total_earnings, updated_at)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,NOW())
+            `INSERT INTO rpm_providers (id, name, email, phone, category, title, qualifications, experience_years, city, verification_status, account_status, rating, total_earnings, password_hash, role, updated_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())
              ON CONFLICT (id) DO UPDATE SET
-               name=EXCLUDED.name, category=EXCLUDED.category, verification_status=EXCLUDED.verification_status,
-               account_status=EXCLUDED.account_status, rating=EXCLUDED.rating, total_earnings=EXCLUDED.total_earnings, updated_at=NOW()`,
+               name=EXCLUDED.name, email=EXCLUDED.email, category=EXCLUDED.category, verification_status=EXCLUDED.verification_status,
+               account_status=EXCLUDED.account_status, rating=EXCLUDED.rating, total_earnings=EXCLUDED.total_earnings,
+               password_hash=COALESCE(EXCLUDED.password_hash, rpm_providers.password_hash),
+               role=COALESCE(EXCLUDED.role, rpm_providers.role),
+               updated_at=NOW()`,
             [
               String(p.id),
               p.name || 'Expert',
@@ -350,6 +355,8 @@ export function syncDbToPostgres(db) {
               p.accountStatus || 'Pending',
               Number(p.rating) || 5.0,
               Number(p.totalEarnings) || 0,
+              p.passwordHash || null,
+              p.role || 'PROVIDER',
             ]
           );
 

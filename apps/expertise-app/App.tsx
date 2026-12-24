@@ -3,6 +3,7 @@ import { SafeAreaView, StatusBar, StyleSheet } from 'react-native';
 import { ExpertiseAuth, ExpertSession } from './src/screens/ExpertiseAuth';
 import { ExpertiseAppShell } from './src/screens/ExpertiseAppShell';
 import { RpmSplashScreen } from './src/components/RpmSplashScreen';
+import { logoutExpertJwt } from './src/services/apiClient';
 import { COLORS } from './src/theme';
 
 export default function App() {
@@ -13,7 +14,13 @@ export default function App() {
     <SafeAreaView style={styles.root}>
       <StatusBar barStyle={showSplash ? 'light-content' : 'dark-content'} />
       {session ? (
-        <ExpertiseAppShell session={session} onLogout={() => setSession(null)} />
+        <ExpertiseAppShell
+          session={session}
+          onLogout={() => {
+            void logoutExpertJwt();
+            setSession(null);
+          }}
+        />
       ) : (
         <ExpertiseAuth onLogin={(s) => setSession(s)} />
       )}

@@ -158,6 +158,27 @@ function hashPassword(pwd) {
   return crypto.createHash('sha256').update(String(pwd || '')).digest('hex');
 }
 
+function hashPasswordScrypt(pwd) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(pwd || ''), salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function verifyPassword(plain, stored) {
+  if (!stored || !plain) return false;
+  const s = String(stored);
+  if (s.startsWith('scrypt$')) {
+    const [, salt, expectedHex] = s.split('$');
+    if (!salt || !expectedHex) return false;
+    const derived = crypto.scryptSync(String(plain), salt, 64);
+    const expected = Buffer.from(expectedHex, 'hex');
+    return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+  }
+  return hashPassword(plain) === s;
+}
+
+const revokedTokens = new Set();
+
 function base64Url(input) {
   return Buffer.from(input).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
@@ -178,6 +199,7 @@ function signJwt(payload, ttlSeconds = 86400) {
 
 function verifyJwt(token) {
   try {
+    if (!token || revokedTokens.has(token)) return null;
     const parts = token.split('.');
     if (parts.length !== 3) return null;
     const expected = crypto
@@ -938,24 +960,53 @@ const server = http.createServer(async (req, res) => {
         role = ROLE_PERMISSIONS[role] ? role : 'SUPER_ADMIN';
         userId = `adm-${role.toLowerCase()}`;
         name = body.name || 'Vikramaditya Nair';
+      } else if (role === 'PROVIDER' || role === 'EXPERT') {
+        if (!email || !body.password) {
+          return sendJson(res, 400, { error: 'Email and password are required.' });
+        }
+        const prov = db.providers.find((x) => String(x.email || '').trim().toLowerCase() === email);
+        if (!prov) {
+          return sendJson(res, 401, { error: 'Invalid email or password.' });
+        }
+        const storedHash = prov.passwordHash || hashPassword('123456');
+        if (!verifyPassword(String(body.password), storedHash)) {
+          return sendJson(res, 401, { error: 'Invalid email or password.' });
+        }
+        role = 'PROVIDER';
+        userId = prov.id;
+        providerId = prov.id;
+        name = prov.name;
+        const permissions = ROLE_PERMISSIONS.PROVIDER;
+        const accessToken = signJwt({ sub: userId, email: prov.email, name, role, providerId, permissions });
+        return sendJson(res, 200, {
+          accessToken,
+          tokenType: 'Bearer',
+          user: {
+            id: userId,
+            name,
+            email: prov.email,
+            role,
+            roleLabel: 'Expert',
+            providerId,
+            verificationStatus: prov.verificationStatus,
+            accountStatus: prov.accountStatus,
+            permissions,
+          },
+        });
       } else {
         const prov = db.providers.find((x) => x.email.toLowerCase() === email || x.id === body.providerId);
-        if (prov || role === 'PROVIDER') {
-          if (prov && prov.passwordHash && body.password && hashPassword(body.password) !== prov.passwordHash) {
+        if (prov) {
+          if (prov.passwordHash && body.password && !verifyPassword(body.password, prov.passwordHash)) {
             return sendJson(res, 401, { error: 'Invalid email or password.' });
           }
-          if (!prov && role === 'PROVIDER' && email) {
-            return sendJson(res, 401, { error: 'No expert account found for this email. Please Register first.' });
-          }
           role = 'PROVIDER';
-          const target = prov || db.providers[0];
-          userId = target.id;
-          providerId = target.id;
-          name = target.name;
+          userId = prov.id;
+          providerId = prov.id;
+          name = prov.name;
         } else {
           role = 'CUSTOMER';
           const cust = db.customers.find((x) => x.email.toLowerCase() === email);
-          if (cust && cust.passwordHash && body.password !== undefined && hashPassword(String(body.password)) !== cust.passwordHash) {
+          if (cust && cust.passwordHash && body.password !== undefined && !verifyPassword(String(body.password), cust.passwordHash)) {
             return sendJson(res, 401, { error: 'Invalid email or password.' });
           }
           userId = cust ? cust.id : 'cus-1';
@@ -974,11 +1025,31 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && p === '/api/v1/auth/register') {
       const body = await parseBody(req);
-      const role = String(body.role || 'CUSTOMER').toUpperCase();
+      const rawRole = String(body.role || 'CUSTOMER').trim().toUpperCase();
+      if (rawRole.includes('ADMIN')) {
+        return sendJson(res, 403, { error: 'Self-registration with administrative roles is not allowed.' });
+      }
+      const role = rawRole === 'EXPERT' || rawRole === 'PROVIDER' ? 'PROVIDER' : 'CUSTOMER';
       if (role === 'PROVIDER') {
+        const name = String(body.name || '').trim();
+        const cleanEmail = String(body.email || '').trim().toLowerCase();
+        const rawPassword = String(body.password || '');
+        if (!name || name.length < 2) {
+          return sendJson(res, 400, { error: 'Full name is required (min 2 characters).' });
+        }
+        if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          return sendJson(res, 400, { error: 'A valid email address is required.' });
+        }
+        if (!rawPassword || rawPassword.length < 6) {
+          return sendJson(res, 400, { error: 'Password is required (min 6 characters).' });
+        }
+        const duplicateProv = db.providers.find((x) => String(x.email || '').trim().toLowerCase() === cleanEmail);
+        if (duplicateProv) {
+          return sendJson(res, 409, { error: 'An expert account with this email already exists. Please sign in.' });
+        }
+
         const id = `prv-${Date.now()}`;
         const code = `PRV-CHN-${Math.floor(210 + Math.random() * 780)}`;
-        const name = String(body.name || 'New Expert').trim();
         const initials = name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'EX';
         const qual = body.educationalQualification
           ? `${body.educationalQualification.degree} (${body.educationalQualification.institution}${body.educationalQualification.graduationYear ? `, ${body.educationalQualification.graduationYear}` : ''})`
@@ -1005,8 +1076,9 @@ const server = http.createServer(async (req, res) => {
           name,
           initials,
           title: body.title || `${body.category || 'Professional'} Specialist`,
-          email: body.email || `expert.${Date.now()}@experts.in`,
-          passwordHash: body.password ? hashPassword(body.password) : undefined,
+          email: cleanEmail,
+          role: 'PROVIDER',
+          passwordHash: hashPasswordScrypt(rawPassword),
           phone: body.phone || '+91 98400 00000',
           category: body.category || 'Legal Services',
           expertiseArea: body.expertiseArea || 'General Advisory',
@@ -1059,11 +1131,12 @@ const server = http.createServer(async (req, res) => {
         saveDb();
         const permissions = ROLE_PERMISSIONS.PROVIDER;
         const accessToken = signJwt({ sub: newProv.id, email: newProv.email, name: newProv.name, role: 'PROVIDER', providerId: newProv.id, permissions });
+        const { passwordHash: _ignoredProvHash, ...safeProv } = newProv;
         return sendJson(res, 201, {
           accessToken,
           tokenType: 'Bearer',
-          user: { id: newProv.id, name: newProv.name, email: newProv.email, role: 'PROVIDER', providerId: newProv.id, permissions },
-          provider: newProv,
+          user: { id: newProv.id, name: newProv.name, email: newProv.email, role: 'PROVIDER', roleLabel: 'Expert', providerId: newProv.id, verificationStatus: newProv.verificationStatus, accountStatus: newProv.accountStatus, permissions },
+          provider: safeProv,
         });
       }
 
@@ -1099,6 +1172,24 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && p === '/api/v1/auth/me') {
       if (!authUser) return sendJson(res, 401, { error: 'Missing or invalid Bearer token' });
+      if (authUser.role === 'PROVIDER') {
+        const liveProv = db.providers.find((x) => x.id === (authUser.providerId || authUser.sub));
+        return sendJson(res, 200, {
+          authenticated: true,
+          expiresAt: authUser.exp,
+          user: {
+            id: authUser.sub,
+            providerId: liveProv?.id || authUser.providerId || authUser.sub,
+            name: liveProv?.name || authUser.name,
+            email: liveProv?.email || authUser.email,
+            role: 'PROVIDER',
+            roleLabel: 'Expert',
+            verificationStatus: liveProv?.verificationStatus || 'Pending',
+            accountStatus: liveProv?.accountStatus || 'Pending',
+            permissions: authUser.permissions || [],
+          },
+        });
+      }
       const liveCust = db.customers.find((c) => c.id === authUser.sub || (authUser.email && c.email.toLowerCase() === String(authUser.email).toLowerCase()));
       return sendJson(res, 200, {
         authenticated: true,
@@ -1114,6 +1205,15 @@ const server = http.createServer(async (req, res) => {
           permissions: authUser.permissions || [],
         },
       });
+    }
+
+    if (req.method === 'POST' && p === '/api/v1/auth/logout') {
+      const rawAuth = req.headers.authorization || '';
+      if (rawAuth.startsWith('Bearer ')) {
+        const token = rawAuth.slice(7).trim();
+        if (token) revokedTokens.add(token);
+      }
+      return sendJson(res, 200, { ok: true, message: 'Logged out successfully.' });
     }
 
     if (req.method === 'POST' && p === '/api/v1/auth/refresh') {
@@ -1449,10 +1549,20 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, state: db });
     }
 
-    // Create Service (Expertise App -> Admin Panel Pending Approval; W2-05: Only Approved & Active experts can publish)
+    // Create Service (Expertise App -> Admin Panel Pending Approval; RBAC + W2-05: Only authenticated Approved & Active PROVIDERs)
     if (req.method === 'POST' && p === '/api/v1/services') {
+      if (!authUser) {
+        return sendJson(res, 401, { error: 'Authentication required to create services.' });
+      }
+      if (authUser.role !== 'PROVIDER' || !hasPermission(authUser, 'service.create')) {
+        return sendJson(res, 403, { error: 'Forbidden: Only authenticated expert (PROVIDER) accounts can create services.' });
+      }
       const body = await parseBody(req);
-      const prov = db.providers.find((x) => x.id === body.providerId);
+      const targetProvId = authUser.providerId || authUser.sub;
+      if (body.providerId && body.providerId !== targetProvId) {
+        return sendJson(res, 403, { error: 'Forbidden: You can only create services for your own expert profile.' });
+      }
+      const prov = db.providers.find((x) => x.id === targetProvId);
       if (!prov) {
         return sendJson(res, 404, { error: 'Expert profile not found.' });
       }
@@ -1774,9 +1884,15 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, prov);
     }
 
-    // Update Provider Availability (Expertise App -> Customer App)
+    // Update Provider Availability (Expertise App -> Customer App; RBAC: Expert owner only)
     const prvAvailMatch = p.match(/^\/api\/v1\/providers\/([^/]+)\/availability$/);
     if (req.method === 'PATCH' && prvAvailMatch) {
+      if (!authUser) {
+        return sendJson(res, 401, { error: 'Authentication required to update expert availability.' });
+      }
+      if (authUser.role !== 'PROVIDER' || !hasPermission(authUser, 'availability.manage') || (authUser.providerId || authUser.sub) !== prvAvailMatch[1]) {
+        return sendJson(res, 403, { error: 'Forbidden: Only the owning expert account can update availability.' });
+      }
       const body = await parseBody(req);
       const prov = db.providers.find((x) => x.id === prvAvailMatch[1]);
       if (!prov) return sendJson(res, 404, { error: 'Provider not found' });
@@ -2035,12 +2151,15 @@ const server = http.createServer(async (req, res) => {
       const tkt = {
         id: `tkt-${Date.now()}`,
         ticketId: `SUP-CHN-${Math.floor(420 + Math.random() * 500)}`,
+        kind: body.kind || 'Support Ticket',
         requester: body.requester || authUser?.name || 'Customer',
         category: body.category || 'General',
         subject: body.subject || 'Support Request',
+        priority: body.priority || 'Medium',
+        assignedAdmin: 'Meera Nair',
         status: 'Open',
         reply: 'Received by Chennai Support Desk.',
-        createdAt: '10 Dec 2026',
+        createdAt: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
       };
       db.tickets.unshift(tkt);
       saveDb();

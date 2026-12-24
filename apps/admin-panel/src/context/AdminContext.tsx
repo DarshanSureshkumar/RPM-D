@@ -47,7 +47,7 @@ import {
   INITIAL_ACTIVITY_LOGS,
   INITIAL_POLICIES,
 } from '../data/adminMockData';
-import { apiRequest, getStoredAdminSession, loginAdminJwt } from '../services/apiClient';
+import { apiRequest, getSavedAdminSession, loginAdminJwt } from '../services/apiClient';
 
 const STORAGE_KEY = 'rpm_dscheduling_chennai_v3';
 
@@ -377,6 +377,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
           providers?: Array<Record<string, unknown>>;
           services?: Array<Record<string, unknown>>;
           bookings?: Array<Record<string, unknown>>;
+          tickets?: Array<Record<string, unknown>>;
           reviews?: Array<Record<string, unknown>>;
           notifications?: Array<Record<string, unknown>>;
           activityLogs?: ActivityLog[];
@@ -647,6 +648,34 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
             return Array.from(byRef.values());
           });
         }
+
+        if (Array.isArray(remote.tickets)) {
+          setTickets((prev) => {
+            const byRef = new Map(prev.map((t) => [t.ticketId || t.id, t]));
+            const incoming: SupportTicket[] = [];
+            for (const rt of remote.tickets!) {
+              const ref = String(rt.ticketId || rt.id);
+              const existing = byRef.get(ref);
+              const mapped: SupportTicket = {
+                id: String(rt.id || existing?.id || ref),
+                ticketId: ref,
+                kind: (rt.kind as SupportTicket['kind']) || existing?.kind || 'Support Ticket',
+                requester: String(rt.requester || existing?.requester || 'Customer'),
+                relatedBookingId: rt.relatedBookingId ? String(rt.relatedBookingId) : existing?.relatedBookingId,
+                category: String(rt.category || existing?.category || 'General'),
+                subject: String(rt.subject || existing?.subject || 'Support Request'),
+                priority: (rt.priority as SupportTicket['priority']) || existing?.priority || 'Medium',
+                assignedAdmin: String(rt.assignedAdmin || existing?.assignedAdmin || 'Meera Nair'),
+                status: (rt.status as SupportTicket['status']) || existing?.status || 'Open',
+                internalNotes: String(rt.reply ?? rt.internalNotes ?? existing?.internalNotes ?? ''),
+                createdAt: String(rt.createdAt || existing?.createdAt || 'Today'),
+              };
+              byRef.delete(ref);
+              incoming.push(mapped);
+            }
+            return [...incoming, ...Array.from(byRef.values())];
+          });
+        }
       } catch {
         // Offline / localStorage fallback remains active
       }
@@ -685,7 +714,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
       }
       const targetProv = providers.find((p) => p.id === id);
       if (!targetProv) return;
-      const session = getStoredAdminSession();
+      const session = getSavedAdminSession();
       const actorName = session?.name || 'Darshan';
       const actorRole = session?.roleLabel || currentRole;
       const nowIso = new Date().toISOString();

@@ -39,8 +39,29 @@ export const API_BASE_URL = resolveApiBaseUrl();
 
 let expertJwt: string | null = null;
 
+export function getExpertJwt(): string | null {
+  return expertJwt;
+}
+
 export function setExpertJwt(token: string | null) {
   expertJwt = token;
+}
+
+export async function logoutExpertJwt() {
+  const token = expertJwt;
+  expertJwt = null;
+  if (!token) return;
+  try {
+    await fetch(`${API_BASE_URL}/api/v1/auth/logout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  } catch {
+    // Ignore network errors during logout; local token is already cleared
+  }
 }
 
 export async function loginExpertJwt(payload: { email: string; password?: string; providerId?: string; name?: string }) {

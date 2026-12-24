@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Bell, Megaphone, MessageSquare } from 'lucide-react';
 import { useAdmin } from '../context/AdminContext';
+import { apiRequest } from '../services/apiClient';
 import type { SupportTicket } from '../types/admin';
 import { PageHeader, StatusBadge, DataTable, type ColumnDef, Modal } from '../components/ui/AdminUI';
 
@@ -15,8 +16,13 @@ export function SupportOpsPage({ kind = 'All' }: { kind?: 'All' | SupportTicket[
   const handleResolve = (e: React.FormEvent) => {
     e.preventDefault();
     if (!target) return;
-    setTickets((prev) => prev.map((t) => (t.id === target.id ? { ...t, status: 'Resolved', internalNotes: note || t.internalNotes } : t)));
-    logActivity('Resolved Support Ticket', target.ticketId, target.status, 'Resolved', note || 'Resolved by support');
+    const replyText = note.trim() || target.internalNotes || 'Resolved by Chennai Support Desk.';
+    apiRequest(`/api/v1/tickets/${target.ticketId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'Resolved', reply: replyText }),
+    }).catch(() => {});
+    setTickets((prev) => prev.map((t) => (t.id === target.id ? { ...t, status: 'Resolved', internalNotes: replyText } : t)));
+    logActivity('Resolved Support Ticket', target.ticketId, target.status, 'Resolved', replyText);
     addToast(`Ticket ${target.ticketId} resolved.`, 'success');
     setTarget(null);
     setNote('');
