@@ -377,6 +377,8 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
           providers?: Array<Record<string, unknown>>;
           services?: Array<Record<string, unknown>>;
           bookings?: Array<Record<string, unknown>>;
+          transactions?: Array<Record<string, unknown>>;
+          payouts?: Array<Record<string, unknown>>;
           tickets?: Array<Record<string, unknown>>;
           reviews?: Array<Record<string, unknown>>;
           notifications?: Array<Record<string, unknown>>;
@@ -392,6 +394,7 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
               description: String(rc.description || ''),
               verificationRequirement: String(rc.verificationRequirement || 'Govt Photo ID + Qualification'),
               commissionPct: Number(rc.commissionPct) || 12,
+              defaultPrice: Number(rc.defaultPrice) || 1500,
               order: Number(rc.order) || 1,
               active: rc.active !== undefined ? Boolean(rc.active) : true,
             }))
@@ -512,6 +515,12 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
                   ...existing,
                   verificationStatus: (rp.verificationStatus as Provider['verificationStatus']) || existing.verificationStatus,
                   accountStatus: (rp.accountStatus as Provider['accountStatus']) || existing.accountStatus,
+                  totalEarnings: rp.totalEarnings !== undefined ? Number(rp.totalEarnings) : existing.totalEarnings,
+                  pendingPayout: rp.walletBalance !== undefined ? Number(rp.walletBalance) : (rp.pendingPayout !== undefined ? Number(rp.pendingPayout) : existing.pendingPayout),
+                  selectedCategories: Array.isArray(rp.selectedCategories)
+                    ? (rp.selectedCategories as Provider['selectedCategories'])
+                    : existing.selectedCategories,
+                  servicePrice: rp.servicePrice !== undefined ? Number(rp.servicePrice) : existing.servicePrice,
                   qualifications: (rp.qualifications as string) || existing.qualifications,
                   educationalQualification: (rp.educationalQualification as Provider['educationalQualification']) || existing.educationalQualification,
                   profilePhotoUrl: (rp.profilePhotoUrl as string) || existing.profilePhotoUrl,
@@ -530,6 +539,10 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
                   email: String(rp.email || ''),
                   phone: String(rp.phone || '+91 98400 00000'),
                   category: String(rp.category || 'Legal Services'),
+                  selectedCategories: Array.isArray(rp.selectedCategories)
+                    ? (rp.selectedCategories as Provider['selectedCategories'])
+                    : undefined,
+                  servicePrice: rp.servicePrice !== undefined ? Number(rp.servicePrice) : undefined,
                   expertiseArea: String(rp.expertiseArea || 'General Advisory'),
                   qualifications: String(rp.qualifications || 'Degree Submitted'),
                   educationalQualification: rp.educationalQualification as Provider['educationalQualification'],
@@ -669,6 +682,62 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
                 status: (rt.status as SupportTicket['status']) || existing?.status || 'Open',
                 internalNotes: String(rt.reply ?? rt.internalNotes ?? existing?.internalNotes ?? ''),
                 createdAt: String(rt.createdAt || existing?.createdAt || 'Today'),
+              };
+              byRef.delete(ref);
+              incoming.push(mapped);
+            }
+            return [...incoming, ...Array.from(byRef.values())];
+          });
+        }
+
+        if (Array.isArray(remote.transactions) && remote.transactions.length > 0) {
+          setTransactions((prev) => {
+            const byRef = new Map(prev.map((t) => [t.txnId || t.id, t]));
+            const incoming: Transaction[] = [];
+            for (const rt of remote.transactions!) {
+              const ref = String(rt.txId || rt.txnId || rt.id);
+              const existing = byRef.get(ref);
+              const gross = Number(rt.grossAmount) || existing?.grossAmount || 0;
+              const comm = Number(rt.commissionAmount) || existing?.commissionAmount || 0;
+              const mapped: Transaction = {
+                id: String(rt.id || existing?.id || ref),
+                txnId: ref,
+                bookingId: String(rt.bookingId || existing?.bookingId || ''),
+                customerName: String(rt.customerName || existing?.customerName || 'Customer'),
+                providerName: String(rt.providerName || existing?.providerName || 'Expert'),
+                date: String(rt.date || existing?.date || 'Today'),
+                grossAmount: gross,
+                collectedAmount: Number(rt.collectedAmount ?? gross),
+                commissionAmount: comm,
+                providerPayable: Number(rt.providerPayable ?? Math.max(0, gross - comm)),
+                paymentMethod: (String(rt.paymentMethod || 'UPI').startsWith('UPI') ? 'UPI' : (rt.paymentMethod as Transaction['paymentMethod'])) || 'UPI',
+                gatewayRef: String(rt.gatewayRef || rt.idempotencyKey || ref),
+                status: (rt.status as Transaction['status']) || 'Collected',
+              };
+              byRef.delete(ref);
+              incoming.push(mapped);
+            }
+            return [...incoming, ...Array.from(byRef.values())];
+          });
+        }
+
+        if (Array.isArray(remote.payouts) && remote.payouts.length > 0) {
+          setPayouts((prev) => {
+            const byRef = new Map(prev.map((po) => [po.payoutId || po.id, po]));
+            const incoming: ProviderPayout[] = [];
+            for (const rp of remote.payouts!) {
+              const ref = String(rp.payoutId || rp.id);
+              const existing = byRef.get(ref);
+              const mapped: ProviderPayout = {
+                id: String(rp.id || existing?.id || ref),
+                payoutId: ref,
+                providerName: String(rp.providerName || existing?.providerName || 'Expert'),
+                period: String(rp.period || existing?.period || 'Instant Withdrawal'),
+                grossEarnings: Number(rp.gross ?? rp.grossEarnings ?? rp.payableAmount ?? 0),
+                commissionDeducted: Number(rp.commission ?? rp.commissionDeducted ?? 0),
+                refundAdjustments: Number(rp.refundAdjustments ?? 0),
+                payableAmount: Number(rp.netPayable ?? rp.payableAmount ?? 0),
+                status: (rp.status as ProviderPayout['status']) || 'Processed',
               };
               byRef.delete(ref);
               incoming.push(mapped);

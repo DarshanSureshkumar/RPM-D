@@ -251,12 +251,12 @@ function getSeedData() {
       { id: 'loc-6', city: 'Chennai', state: 'Tamil Nadu', locality: 'Mylapore', pincode: '600004', onlineEligible: true, customerLocationEligible: true, travelCharge: 150, providersCount: 8, active: true },
     ],
     categories: [
-      { id: 'cat-1', name: 'Legal Services', description: 'Property deeds, rental agreements, startup & civil advice.', verificationRequirement: 'Bar Council ID + Govt Photo ID', commissionPct: 15, order: 1, active: true },
-      { id: 'cat-2', name: 'Business Consulting', description: 'GST filing, MSME tax advisory & financial strategy.', verificationRequirement: 'ICAI / MBA Credential + Govt Photo ID', commissionPct: 14, order: 2, active: true },
-      { id: 'cat-3', name: 'Technology', description: 'Cloud architecture, software mentoring & system audits.', verificationRequirement: 'Cloud Cert / Portfolio + Govt Photo ID', commissionPct: 12, order: 3, active: true },
-      { id: 'cat-4', name: 'Education', description: 'Competitive exam mentoring & academic coaching.', verificationRequirement: 'Degree / B.Ed + Govt Photo ID', commissionPct: 10, order: 4, active: true },
-      { id: 'cat-5', name: 'Career Guidance', description: 'Resume strategy, mock interviews & executive transitions.', verificationRequirement: 'ICF / HR Proof + Govt Photo ID', commissionPct: 12, order: 5, active: true },
-      { id: 'cat-6', name: 'Personal Development', description: 'Public speaking, productivity & communication coaching.', verificationRequirement: 'Coaching Cert + Govt Photo ID', commissionPct: 12, order: 6, active: true },
+      { id: 'cat-1', name: 'Legal Services', description: 'Property deeds, rental agreements, startup & civil advice.', verificationRequirement: 'Bar Council ID + Govt Photo ID', commissionPct: 15, defaultPrice: 2000, order: 1, active: true },
+      { id: 'cat-2', name: 'Business Consulting', description: 'GST filing, MSME tax advisory & financial strategy.', verificationRequirement: 'ICAI / MBA Credential + Govt Photo ID', commissionPct: 14, defaultPrice: 2500, order: 2, active: true },
+      { id: 'cat-3', name: 'Technology', description: 'Cloud architecture, software mentoring & system audits.', verificationRequirement: 'Cloud Cert / Portfolio + Govt Photo ID', commissionPct: 12, defaultPrice: 3000, order: 3, active: true },
+      { id: 'cat-4', name: 'Education', description: 'Competitive exam mentoring & academic coaching.', verificationRequirement: 'Degree / B.Ed + Govt Photo ID', commissionPct: 10, defaultPrice: 1200, order: 4, active: true },
+      { id: 'cat-5', name: 'Career Guidance', description: 'Resume strategy, mock interviews & executive transitions.', verificationRequirement: 'ICF / HR Proof + Govt Photo ID', commissionPct: 12, defaultPrice: 1500, order: 5, active: true },
+      { id: 'cat-6', name: 'Personal Development', description: 'Public speaking, productivity & communication coaching.', verificationRequirement: 'Coaching Cert + Govt Photo ID', commissionPct: 12, defaultPrice: 1500, order: 6, active: true },
     ],
     providers: [
       {
@@ -608,6 +608,25 @@ function ensureProviderDocs(prov) {
 
 let db = loadDb();
 db.providers.forEach(ensureProviderDocs);
+// Backfill defaultPrice on existing persisted categories if missing
+const DEFAULT_CATEGORY_PRICES = {
+  'Legal Services': 2000,
+  'Business Consulting': 2500,
+  'Technology': 3000,
+  'Education': 1200,
+  'Career Guidance': 1500,
+  'Personal Development': 1500,
+};
+if (Array.isArray(db.categories)) {
+  let categoriesPatched = false;
+  db.categories.forEach((cat) => {
+    if (cat.defaultPrice === undefined || cat.defaultPrice === null || Number.isNaN(Number(cat.defaultPrice))) {
+      cat.defaultPrice = DEFAULT_CATEGORY_PRICES[cat.name] || 1500;
+      categoriesPatched = true;
+    }
+  });
+  if (categoriesPatched) saveDb();
+}
 // Ensure extended collections exist in persisted db.json
 if (!Array.isArray(db.customers)) {
   db.customers = [
@@ -623,6 +642,99 @@ if (!Array.isArray(db.transactions)) {
 }
 if (!Array.isArray(db.refunds)) {
   db.refunds = [];
+}
+// Initialize provider wallet balances & admin commission wallet for instant split + withdrawals
+if (Array.isArray(db.providers)) {
+  db.providers.forEach((pr) => {
+    if (pr.walletBalance === undefined || pr.walletBalance === null) {
+      pr.walletBalance = Number(pr.pendingPayout) || 0;
+    }
+    if (pr.withdrawnTotal === undefined || pr.withdrawnTotal === null) {
+      pr.withdrawnTotal = Math.max(0, (Number(pr.totalEarnings) || 0) - (Number(pr.walletBalance) || 0));
+    }
+  });
+}
+if (!db.adminWallet) {
+  const seedComm = (db.transactions || []).reduce((acc, t) => acc + (Number(t.commissionAmount) || 0), 0);
+  const seedGross = (db.transactions || []).reduce((acc, t) => acc + (Number(t.grossAmount) || 0), 0);
+  db.adminWallet = {
+    balance: seedComm,
+    totalCommission: seedComm,
+    totalGrossCollected: seedGross,
+    totalExpertCredited: Math.max(0, seedGross - seedComm),
+  };
+}
+
+function resolveCommissionPct(categoryName, serviceId) {
+  if (serviceId) {
+    const srv = db.services.find((s) => s.id === serviceId);
+    if (srv && srv.commissionPct !== undefined && !Number.isNaN(Number(srv.commissionPct))) {
+      return Number(srv.commissionPct);
+    }
+  }
+  const cat = db.categories.find((c) => c.name.toLowerCase() === String(categoryName || '').toLowerCase());
+  if (cat && cat.commissionPct !== undefined && !Number.isNaN(Number(cat.commissionPct))) {
+    return Number(cat.commissionPct);
+  }
+  return 12;
+}
+
+function settleCustomerPayment(bk, paymentMethod = 'UPI') {
+  if (!bk || bk.settled) return null;
+  const total = Math.max(0, Number(bk.totalAmount) || 0);
+  const commPct = resolveCommissionPct(bk.category, bk.serviceId);
+  const comm = Math.round((total * commPct) / 100);
+  const expertNet = Math.max(0, total - comm);
+
+  bk.commissionPct = commPct;
+  bk.commissionAmount = comm;
+  bk.expertNet = expertNet;
+  bk.paymentStatus = 'Collected';
+  bk.settled = true;
+
+  // 1. Transfer commission to Admin Wallet
+  db.adminWallet.balance = (Number(db.adminWallet.balance) || 0) + comm;
+  db.adminWallet.totalCommission = (Number(db.adminWallet.totalCommission) || 0) + comm;
+  db.adminWallet.totalGrossCollected = (Number(db.adminWallet.totalGrossCollected) || 0) + total;
+  db.adminWallet.totalExpertCredited = (Number(db.adminWallet.totalExpertCredited) || 0) + expertNet;
+
+  // 2. Credit remaining net amount directly to Expert's withdrawable wallet
+  const prov = db.providers.find((x) => x.id === bk.providerId);
+  if (prov) {
+    prov.walletBalance = (Number(prov.walletBalance) || 0) + expertNet;
+    prov.pendingPayout = prov.walletBalance;
+    prov.totalEarnings = (Number(prov.totalEarnings) || 0) + expertNet;
+  }
+
+  // 3. Record live transaction
+  const tx = {
+    id: `tx-${Date.now()}`,
+    txId: `TXN-RZP-${Math.floor(88300 + Math.random() * 11000)}`,
+    bookingId: bk.bookingId,
+    customerName: bk.customerName,
+    providerId: bk.providerId,
+    providerName: bk.providerName,
+    grossAmount: total,
+    collectedAmount: total,
+    commissionPct: commPct,
+    commissionAmount: comm,
+    providerPayable: expertNet,
+    paymentMethod: paymentMethod || 'UPI',
+    status: 'Collected',
+    date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+    idempotencyKey: `idem-${bk.bookingId}-${Date.now()}`,
+  };
+  db.transactions.unshift(tx);
+
+  db.notifications.unshift({
+    id: `ntf-${Date.now()}-wallet`,
+    audience: 'provider',
+    title: `₹${expertNet.toLocaleString('en-IN')} Credited to Wallet`,
+    message: `Booking ${bk.bookingId}: ₹${total.toLocaleString('en-IN')} paid → ${commPct}% commission (₹${comm}) to Admin, ₹${expertNet} added to your withdrawable balance.`,
+    time: 'Just now',
+    read: false,
+  });
+  return tx;
 }
 if (!Array.isArray(db.expertiseAreas)) {
   db.expertiseAreas = [
@@ -1070,17 +1182,60 @@ const server = http.createServer(async (req, res) => {
           }
         }
         const storedPhotoDoc = storedDocs?.find((d) => d.kind === 'photo');
+        const resolvedSelectedCategories = Array.isArray(body.selectedCategories) && body.selectedCategories.length > 0
+          ? body.selectedCategories.map((sc) => {
+              const matched = db.categories.find(
+                (c) => c.id === sc?.id || c.name.toLowerCase() === String(sc?.name || sc || '').toLowerCase()
+              );
+              const catDefaultPrice = Number(matched?.defaultPrice) || 1500;
+              const rawExpertPrice = sc?.providerPrice ?? sc?.price ?? sc?.defaultPrice;
+              const expertPrice = rawExpertPrice !== undefined && !Number.isNaN(Number(rawExpertPrice)) && Number(rawExpertPrice) > 0
+                ? Number(rawExpertPrice)
+                : catDefaultPrice;
+              const commPct = Number(matched?.commissionPct ?? sc?.commissionPct) || 12;
+              return {
+                id: matched?.id || String(sc?.id || `cat-${Date.now()}`),
+                name: matched?.name || String(sc?.name || sc || 'Legal Services'),
+                providerPrice: expertPrice,
+                defaultPrice: catDefaultPrice,
+                commissionPct: commPct,
+                customerPrice: Math.round(expertPrice * (1 + commPct / 100)),
+              };
+            })
+          : (() => {
+              const matched = db.categories.find(
+                (c) => c.id === body.categoryId || c.name.toLowerCase() === String(body.category || 'Legal Services').toLowerCase()
+              );
+              if (!matched) return [];
+              const catDefaultPrice = Number(matched.defaultPrice) || 1500;
+              const expertPrice = body.servicePrice !== undefined && Number(body.servicePrice) > 0
+                ? Number(body.servicePrice)
+                : catDefaultPrice;
+              const commPct = Number(matched.commissionPct) || 12;
+              return [{
+                id: matched.id,
+                name: matched.name,
+                providerPrice: expertPrice,
+                defaultPrice: catDefaultPrice,
+                commissionPct: commPct,
+                customerPrice: Math.round(expertPrice * (1 + commPct / 100)),
+              }];
+            })();
+        const primaryCategory = resolvedSelectedCategories[0]?.name || body.category || 'Legal Services';
+        const primaryServicePrice = resolvedSelectedCategories[0]?.providerPrice ?? resolvedSelectedCategories[0]?.defaultPrice ?? (Number(body.servicePrice) || 1500);
         const newProv = {
           id,
           code,
           name,
           initials,
-          title: body.title || `${body.category || 'Professional'} Specialist`,
+          title: body.title || `${primaryCategory} Specialist`,
           email: cleanEmail,
           role: 'PROVIDER',
           passwordHash: hashPasswordScrypt(rawPassword),
           phone: body.phone || '+91 98400 00000',
-          category: body.category || 'Legal Services',
+          category: primaryCategory,
+          selectedCategories: resolvedSelectedCategories,
+          servicePrice: primaryServicePrice,
           expertiseArea: body.expertiseArea || 'General Advisory',
           qualifications: qual,
           educationalQualification: body.educationalQualification || null,
@@ -1103,6 +1258,8 @@ const server = http.createServer(async (req, res) => {
           reviewsCount: 0,
           totalEarnings: 0,
           pendingPayout: 0,
+          walletBalance: 0,
+          withdrawnTotal: 0,
           bankAccountMasked: 'Pending KYC',
           availability: {
             workingDays: 'Mon–Sat',
@@ -1370,7 +1527,10 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, db.cities.filter((c) => c.active));
     }
     if (req.method === 'GET' && p === '/api/v1/public/categories') {
-      return sendJson(res, 200, db.categories.filter((c) => c.active));
+      const activeCats = db.categories
+        .filter((c) => c.active)
+        .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+      return sendJson(res, 200, activeCats);
     }
     if (req.method === 'GET' && p === '/api/v1/public/expertise') {
       const visible = db.expertiseAreas
@@ -1404,7 +1564,18 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/api/v1/public/providers') {
       const safeProviders = db.providers
         .filter((x) => x.verificationStatus === 'Approved' && x.accountStatus === 'Active')
-        .map(({ documentsSubmitted, verificationDocuments, bankAccountMasked, passwordHash, ...pub }) => pub);
+        .map(({ documentsSubmitted, verificationDocuments, bankAccountMasked, passwordHash, ...pub }) => {
+          const provServices = db.services.filter((s) => s.providerId === pub.id && s.approvalStatus === 'Approved' && s.published);
+          const servicePrices = provServices.map((s) => Number(s.customerPrice || s.providerPrice) || 0).filter((n) => n > 0);
+          const regCatPrices = Array.isArray(pub.selectedCategories)
+            ? pub.selectedCategories.map((sc) => Number(sc.customerPrice || sc.providerPrice || sc.defaultPrice) || 0).filter((n) => n > 0)
+            : [];
+          const allPrices = servicePrices.length ? servicePrices : regCatPrices;
+          const startingPrice = allPrices.length
+            ? Math.min(...allPrices)
+            : (Number(pub.servicePrice) > 0 ? Number(pub.servicePrice) : 1500);
+          return { ...pub, startingPrice };
+        });
       return sendJson(res, 200, safeProviders);
     }
 
@@ -1532,7 +1703,33 @@ const server = http.createServer(async (req, res) => {
       const approvedProvIds = new Set(
         db.providers.filter((x) => x.verificationStatus === 'Approved' && x.accountStatus === 'Active').map((x) => x.id)
       );
-      return sendJson(res, 200, db.services.filter((s) => s.approvalStatus === 'Approved' && s.published && approvedProvIds.has(s.providerId)));
+      const publishedRevs = db.reviews.filter((r) => r.status !== 'Hidden');
+      const enriched = db.services
+        .filter((s) => s.approvalStatus === 'Approved' && s.published && approvedProvIds.has(s.providerId))
+        .map((s) => {
+          const prov = db.providers.find((pr) => pr.id === s.providerId);
+          const srvRevs = publishedRevs.filter(
+            (r) =>
+              (r.serviceId && r.serviceId === s.id) ||
+              (r.providerId === s.providerId && r.serviceName && r.serviceName.toLowerCase() === String(s.name || '').toLowerCase())
+          );
+          const provRevs = publishedRevs.filter((r) => r.providerId === s.providerId);
+          const avgRating = srvRevs.length > 0
+            ? Number((srvRevs.reduce((acc, r) => acc + (Number(r.rating) || 0), 0) / srvRevs.length).toFixed(1))
+            : provRevs.length > 0
+              ? Number((provRevs.reduce((acc, r) => acc + (Number(r.rating) || 0), 0) / provRevs.length).toFixed(1))
+              : Number(prov?.rating || s.rating || 4.9);
+          const reviewsCount = srvRevs.length > 0
+            ? srvRevs.length
+            : Number(prov?.reviewsCount || provRevs.length || 0);
+          return {
+            ...s,
+            rating: avgRating,
+            averageRating: avgRating,
+            reviewsCount,
+          };
+        });
+      return sendJson(res, 200, enriched);
     }
 
     if (req.method === 'GET' && p === '/api/v1/state') {
@@ -1688,6 +1885,46 @@ const server = http.createServer(async (req, res) => {
         prov.accountStatus = 'Active';
         prov.verifiedAt = decidedAt;
         prov.correctionNote = '';
+
+        // Auto-publish initial service offerings for each category & custom price set during expert registration
+        if (Array.isArray(prov.selectedCategories) && prov.selectedCategories.length > 0) {
+          prov.selectedCategories.forEach((sc, idx) => {
+            const catName = String(sc.name || prov.category || 'Legal Services');
+            const alreadyExists = db.services.some(
+              (s) => s.providerId === prov.id && String(s.category || '').toLowerCase() === catName.toLowerCase()
+            );
+            if (!alreadyExists) {
+              const catObj = db.categories.find((c) => c.id === sc.id || c.name.toLowerCase() === catName.toLowerCase());
+              const providerPrice = Number(sc.providerPrice || sc.defaultPrice || prov.servicePrice) || 1500;
+              const commissionPct = Number(sc.commissionPct ?? catObj?.commissionPct) || 12;
+              const customerPrice = Number(sc.customerPrice) || Math.round(providerPrice * (1 + commissionPct / 100));
+              db.services.unshift({
+                id: `srv-${Date.now()}-${idx}`,
+                code: `SRV-CHN-${Math.floor(310 + Math.random() * 680)}`,
+                name: `${catName} Consultation`,
+                description: catObj?.description || `${catName} advisory & consultation with ${prov.name}.`,
+                category: catName,
+                expertiseArea: prov.expertiseArea || catName,
+                providerId: prov.id,
+                providerName: prov.name,
+                pricingModel: 'Fixed',
+                providerPrice,
+                sessionCount: 1,
+                durationMins: 45,
+                travelCharge: 0,
+                commissionPct,
+                customerPrice,
+                bookingModels: ['Scheduled Appointment', 'Quotation Request'],
+                deliveryModes: ['Online', 'At Provider Location'],
+                locations: Array.isArray(prov.serviceableLocalities) && prov.serviceableLocalities.length > 0 ? prov.serviceableLocalities : ['Adyar'],
+                cancellationPolicy: 'Free cancellation up to 12 hours prior.',
+                approvalStatus: 'Approved',
+                published: true,
+                correctionNote: '',
+              });
+            }
+          });
+        }
       } else {
         prov.correctionNote = finalReason;
         // W2-05: Immediately unpublish services if expert is no longer Approved
@@ -1932,7 +2169,8 @@ const server = http.createServer(async (req, res) => {
         }
       }
       const total = Number(body.totalAmount) || 2000;
-      const comm = isQuote ? 0 : Math.round(total * 0.14);
+      const commPct = resolveCommissionPct(body.category || 'Legal Services', body.serviceId);
+      const comm = isQuote ? 0 : Math.round((total * commPct) / 100);
       const bk = {
         id: `bk-${Date.now()}`,
         bookingId: body.bookingId || (isQuote ? `RDS-QT-${Math.floor(4100 + Math.random() * 800)}` : `RDS-BK-${Math.floor(9200 + Math.random() * 700)}`),
@@ -1952,14 +2190,21 @@ const server = http.createServer(async (req, res) => {
         instructions: body.instructions || '',
         quotationStatus: isQuote ? 'New Request' : undefined,
         totalAmount: total,
+        commissionPct: commPct,
         commissionAmount: comm,
-        expertNet: isQuote ? 0 : total - comm,
+        expertNet: isQuote ? 0 : Math.max(0, total - comm),
         paymentStatus: isQuote ? 'Unpaid' : 'Collected',
         bookingStatus: isQuote ? 'Requested' : 'Awaiting Provider Response',
         isToday: body.date === '10 Dec 2026',
+        settled: false,
         statusHistory: [{ date: 'Just now', status: isQuote ? 'Requested' : 'Awaiting Provider Response', note: body.source ? `Created via ${body.source}` : 'Created via Customer Platform' }],
       };
       db.bookings.unshift(bk);
+
+      // Immediately split customer payment: commission -> Admin Wallet, remaining -> Expert Wallet
+      if (!isQuote) {
+        settleCustomerPayment(bk, body.paymentMethod || 'UPI');
+      }
 
       // Update customer stats in shared DB so Admin Panel reflects live booking count & spend
       const matchedCustomer = db.customers.find(
@@ -2128,10 +2373,15 @@ const server = http.createServer(async (req, res) => {
       if (body.paymentStatus) bk.paymentStatus = body.paymentStatus;
       if (body.quotationStatus) bk.quotationStatus = body.quotationStatus;
       if (body.quotedAmount !== undefined) {
+        const commPct = resolveCommissionPct(bk.category, bk.serviceId);
         bk.quotedAmount = Number(body.quotedAmount);
         bk.totalAmount = Number(body.quotedAmount);
-        bk.commissionAmount = Math.round(bk.totalAmount * 0.14);
-        bk.expertNet = bk.totalAmount - bk.commissionAmount;
+        bk.commissionPct = commPct;
+        bk.commissionAmount = Math.round((bk.totalAmount * commPct) / 100);
+        bk.expertNet = Math.max(0, bk.totalAmount - bk.commissionAmount);
+      }
+      if (body.paymentStatus === 'Collected' && !bk.settled) {
+        settleCustomerPayment(bk, body.paymentMethod || 'UPI');
       }
       if (body.quoteBreakdown !== undefined) bk.quoteBreakdown = body.quoteBreakdown;
       if (body.quoteValidUntil !== undefined) bk.quoteValidUntil = body.quoteValidUntil;
@@ -2143,6 +2393,80 @@ const server = http.createServer(async (req, res) => {
       appendAudit(body.actor || 'System', body.role || 'Expert', 'Updated Booking', bk.bookingId, prev, `${bk.bookingStatus}/${bk.paymentStatus}`, body.reason || '');
       saveDb();
       return sendJson(res, 200, bk);
+    }
+
+    // --- ON-DEMAND EXPERT WALLET WITHDRAWAL (Expert can withdraw available balance anytime) ---
+    const withdrawMatch = p.match(/^\/api\/v1\/providers\/([^/]+)\/withdraw$/);
+    if (req.method === 'POST' && withdrawMatch) {
+      if (!authUser) {
+        return sendJson(res, 401, { error: 'Authentication required to withdraw funds.' });
+      }
+      const targetProvId = withdrawMatch[1];
+      if (authUser.role !== 'PROVIDER' || (authUser.providerId || authUser.sub) !== targetProvId) {
+        return sendJson(res, 403, { error: 'Forbidden: Only the owning expert can withdraw from this wallet.' });
+      }
+      const prov = db.providers.find((x) => x.id === targetProvId);
+      if (!prov) return sendJson(res, 404, { error: 'Provider not found.' });
+
+      const body = await parseBody(req);
+      const amount = Math.round(Number(body.amount) || 0);
+      const available = Number(prov.walletBalance ?? prov.pendingPayout) || 0;
+      if (amount <= 0) {
+        return sendJson(res, 400, { error: 'Please enter a valid withdrawal amount greater than ₹0.' });
+      }
+      if (amount > available) {
+        return sendJson(res, 400, { error: `Insufficient balance. Available to withdraw: ₹${available.toLocaleString('en-IN')}.` });
+      }
+
+      const method = String(body.payoutMethod || 'Bank Transfer').trim();
+      const destination = String(body.accountDetails || prov.bankAccountMasked || 'Registered Bank Account').trim();
+      const nowLabel = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+
+      prov.walletBalance = Math.max(0, available - amount);
+      prov.pendingPayout = prov.walletBalance;
+      prov.withdrawnTotal = (Number(prov.withdrawnTotal) || 0) + amount;
+
+      const payout = {
+        id: `po-${Date.now()}`,
+        payoutId: `WDR-CHN-${Math.floor(1000 + Math.random() * 8999)}`,
+        providerId: prov.id,
+        providerName: prov.name,
+        period: `Instant Withdrawal • ${nowLabel} (${method})`,
+        gross: amount,
+        commission: 0,
+        netPayable: amount,
+        payableAmount: amount,
+        payoutMethod: method,
+        accountDetails: destination,
+        status: 'Processed',
+        processedAt: new Date().toISOString(),
+      };
+      db.payouts.unshift(payout);
+
+      db.notifications.unshift({
+        id: `ntf-${Date.now()}-wdr`,
+        audience: 'provider',
+        title: `Withdrawal Processed: ₹${amount.toLocaleString('en-IN')}`,
+        message: `Transferred to ${destination} (${method}). Ref: ${payout.payoutId}. Remaining balance: ₹${prov.walletBalance.toLocaleString('en-IN')}.`,
+        time: 'Just now',
+        read: false,
+      });
+      db.notifications.unshift({
+        id: `ntf-${Date.now()}-wdr-adm`,
+        audience: 'admin',
+        title: `Expert Withdrawal: ${prov.name}`,
+        message: `Withdrew ₹${amount.toLocaleString('en-IN')} via ${method} (${payout.payoutId}).`,
+        time: 'Just now',
+        read: false,
+      });
+      appendAudit(prov.name, 'Expert', 'Withdrew Wallet Balance', payout.payoutId, `₹${available}`, `₹${prov.walletBalance}`, `${method}: ${destination}`);
+      saveDb();
+      return sendJson(res, 201, {
+        payout,
+        walletBalance: prov.walletBalance,
+        withdrawnTotal: prov.withdrawnTotal,
+        totalEarnings: prov.totalEarnings,
+      });
     }
 
     // Create Support Ticket
@@ -2179,33 +2503,113 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, tkt);
     }
 
-    // Create Review (Customer App -> Expertise App & Admin Panel)
+    // Create Review + Optional Complaint (Customer App -> completes service process, updates average ratings, logs complaint if any)
     if (req.method === 'POST' && p === '/api/v1/reviews') {
       const body = await parseBody(req);
       const prov = db.providers.find((x) => x.id === (body.providerId || 'prv-1'));
+      const bk = db.bookings.find((b) => b.bookingId === body.bookingId || b.id === body.bookingId);
+      const complaintText = String(body.complaint || '').trim();
+      const complaintCategory = String(body.complaintCategory || 'Service Quality').trim();
+      const ratingNum = Math.min(5, Math.max(1, Number(body.rating) || 5));
       const rev = {
         id: `rev-${Date.now()}`,
-        bookingId: body.bookingId || 'RDS-BK-9051',
-        providerId: body.providerId || 'prv-1',
-        providerName: prov ? prov.name : (body.providerName || 'Verified Expert'),
-        serviceName: body.serviceName || 'Advisory Service',
+        bookingId: body.bookingId || bk?.bookingId || 'RDS-BK-9051',
+        serviceId: body.serviceId || bk?.serviceId || '',
+        providerId: body.providerId || bk?.providerId || 'prv-1',
+        providerName: prov ? prov.name : (body.providerName || bk?.providerName || 'Verified Expert'),
+        serviceName: body.serviceName || bk?.serviceName || 'Advisory Service',
         customerName: body.customerName || authUser?.name || 'Customer',
-        rating: Number(body.rating) || 5,
-        comment: body.comment || '',
-        date: '10 Dec 2026',
-        flagged: false,
+        rating: ratingNum,
+        comment: String(body.comment || '').trim(),
+        complaint: complaintText,
+        complaintCategory: complaintText ? complaintCategory : '',
+        date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+        flagged: Boolean(complaintText),
         status: 'Published',
         expertReply: '',
       };
       db.reviews.unshift(rev);
+
+      // Mark booking as reviewed & process fully completed
+      if (bk) {
+        bk.reviewed = true;
+        bk.customerRating = ratingNum;
+        bk.customerComment = rev.comment;
+        bk.customerComplaint = complaintText;
+        bk.processCompleted = true;
+        bk.statusHistory = Array.isArray(bk.statusHistory) ? bk.statusHistory : [];
+        bk.statusHistory.push({
+          date: 'Just now',
+          status: 'Completed & Rated',
+          note: complaintText
+            ? `Rated ${ratingNum}★ with feedback & complaint (${complaintCategory}).`
+            : `Rated ${ratingNum}★ by customer — service process completed.`,
+        });
+      }
+
+      // Recalculate live average rating for provider
       if (prov) {
         const provRevs = db.reviews.filter((r) => r.providerId === prov.id && r.status !== 'Hidden');
-        prov.reviewsCount = Math.max(prov.reviewsCount + 1, provRevs.length);
-        prov.rating = provRevs.length > 0 ? Number((provRevs.reduce((acc, r) => acc + r.rating, 0) / provRevs.length).toFixed(1)) : prov.rating;
+        prov.reviewsCount = Math.max(prov.reviewsCount || 0, provRevs.length);
+        prov.rating = provRevs.length > 0
+          ? Number((provRevs.reduce((acc, r) => acc + (Number(r.rating) || 0), 0) / provRevs.length).toFixed(1))
+          : prov.rating;
       }
-      appendAudit(rev.customerName, 'Customer', 'Published Review', rev.bookingId, '-', `${rev.rating}★`, rev.comment);
+
+      // If customer submitted a complaint, also file it in Disputes/Complaints for Admin review
+      let createdDispute = null;
+      if (complaintText) {
+        createdDispute = {
+          id: `dsp-${Date.now()}`,
+          disputeCode: `DSP-CHN-${Math.floor(510 + Math.random() * 480)}`,
+          bookingId: rev.bookingId,
+          customerName: rev.customerName,
+          customerPhone: '+91 98401 22104',
+          providerId: rev.providerId,
+          providerName: rev.providerName,
+          serviceName: rev.serviceName,
+          category: complaintCategory,
+          raisedBy: 'Customer',
+          description: complaintText,
+          submittedAt: 'Just now',
+          priority: ratingNum <= 2 ? 'High' : 'Medium',
+          severity: ratingNum <= 2 ? 'Major' : 'Minor',
+          status: 'Open',
+          assignedAdmin: 'Kavya Sharma',
+          slaDeadline: 'Within 24 hours',
+          amountAtRisk: bk?.totalAmount || 0,
+          evidence: [],
+          timeline: [
+            { date: 'Just now', actor: rev.customerName, action: `Complaint filed with ${ratingNum}★ post-service rating.` },
+          ],
+        };
+        db.disputes.unshift(createdDispute);
+        db.notifications.unshift({
+          id: `ntf-${Date.now()}-cmp`,
+          audience: 'admin',
+          title: `Customer Complaint: ${createdDispute.disputeCode}`,
+          message: `${rev.customerName} filed a ${complaintCategory} complaint on ${rev.bookingId} (${ratingNum}★).`,
+          time: 'Just now',
+          read: false,
+        });
+      }
+
+      appendAudit(
+        rev.customerName,
+        'Customer',
+        complaintText ? 'Completed Rating & Filed Complaint' : 'Completed Service Rating',
+        rev.bookingId,
+        'Completed',
+        `${rev.rating}★ • Process Complete`,
+        complaintText ? `${rev.comment} | Complaint: ${complaintText}` : rev.comment
+      );
       saveDb();
-      return sendJson(res, 201, rev);
+      return sendJson(res, 201, {
+        ...rev,
+        providerRating: prov?.rating,
+        providerReviewsCount: prov?.reviewsCount,
+        disputeCode: createdDispute?.disputeCode,
+      });
     }
 
     // Moderate Review (Hide / Restore with Reason -> Admin Panel & Expertise App)
@@ -2713,16 +3117,37 @@ const server = http.createServer(async (req, res) => {
       const body = await parseBody(req);
       const cat = {
         id: `cat-${Date.now()}`,
-        name: body.name || 'New Category',
-        description: body.description || '',
-        verificationRequirement: body.verificationRequirement || 'Govt Photo ID + Relevant Qualification',
+        name: String(body.name || 'New Category').trim(),
+        description: String(body.description || '').trim(),
+        verificationRequirement: String(body.verificationRequirement || 'Govt Photo ID + Relevant Qualification').trim(),
         commissionPct: Number(body.commissionPct) || 12,
+        defaultPrice: Math.max(0, Number(body.defaultPrice) || 1500),
         order: db.categories.length + 1,
-        active: true,
+        active: body.active !== undefined ? Boolean(body.active) : true,
       };
       db.categories.push(cat);
+      appendAudit(body.actor || authUser?.name || 'Admin', body.role || authUser?.role || 'Super Admin', 'Created Category', cat.name, 'None', `₹${cat.defaultPrice} • ${cat.commissionPct}% comm`, 'Category catalog update');
       saveDb();
       return sendJson(res, 201, cat);
+    }
+
+    const catPatchMatch = p.match(/^\/api\/v1\/categories\/([^/]+)$/);
+    if (req.method === 'PATCH' && catPatchMatch) {
+      const body = await parseBody(req);
+      const cat = db.categories.find((c) => c.id === catPatchMatch[1]);
+      if (!cat) return sendJson(res, 404, { error: 'Category not found' });
+      const prevSummary = `${cat.name} • ₹${cat.defaultPrice ?? 1500} • ${cat.commissionPct}% • ${cat.active ? 'Active' : 'Inactive'}`;
+      if (body.name !== undefined && String(body.name).trim()) cat.name = String(body.name).trim();
+      if (body.description !== undefined) cat.description = String(body.description).trim();
+      if (body.verificationRequirement !== undefined) cat.verificationRequirement = String(body.verificationRequirement).trim();
+      if (body.commissionPct !== undefined && !Number.isNaN(Number(body.commissionPct))) cat.commissionPct = Math.max(0, Number(body.commissionPct));
+      if (body.defaultPrice !== undefined && !Number.isNaN(Number(body.defaultPrice))) cat.defaultPrice = Math.max(0, Number(body.defaultPrice));
+      if (body.order !== undefined && !Number.isNaN(Number(body.order))) cat.order = Math.max(1, Number(body.order));
+      if (body.active !== undefined) cat.active = Boolean(body.active);
+      const nextSummary = `${cat.name} • ₹${cat.defaultPrice ?? 1500} • ${cat.commissionPct}% • ${cat.active ? 'Active' : 'Inactive'}`;
+      appendAudit(body.actor || authUser?.name || 'Admin', body.role || authUser?.role || 'Super Admin', 'Updated Category', cat.name, prevSummary, nextSummary, body.reason || 'Category update');
+      saveDb();
+      return sendJson(res, 200, cat);
     }
 
     if (req.method === 'POST' && p === '/api/v1/cities') {

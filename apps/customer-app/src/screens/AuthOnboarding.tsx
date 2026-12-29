@@ -8,12 +8,14 @@ import {
   ScrollView,
   Alert,
   ActivityIndicator,
+  BackHandler,
 } from 'react-native';
 import { COLORS, FONTS, RADIUS, SPACING } from '../theme';
 import { CHENNAI_LOCALITIES } from '../data/marketplaceData';
 import { requestCustomerOtp, verifyCustomerOtp } from '../services/apiClient';
 import { RpmLogo } from '../components/RpmLogo';
 import { AppIcon } from '../components/AppIcon';
+import { AmbientBackdrop } from '../components/AmbientBackdrop';
 
 type Stage = 'splash' | 'onboarding' | 'setup' | 'phone-auth' | 'otp-verify' | 'login' | 'register' | 'forgot';
 
@@ -43,6 +45,26 @@ interface Props {
 export function AuthOnboarding({ onAuthenticated }: Props) {
   const [stage, setStage] = useState<Stage>('phone-auth');
   const [slide, setSlide] = useState(0);
+
+  // Android hardware back button: step back through auth screens
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (stage === 'otp-verify') {
+        setStage('phone-auth');
+        return true;
+      }
+      if (stage === 'register' || stage === 'forgot') {
+        setStage('login');
+        return true;
+      }
+      if (stage === 'login' || stage === 'setup' || stage === 'onboarding') {
+        setStage('phone-auth');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [stage]);
   const [language, setLanguage] = useState<'English' | 'தமிழ் (Tamil)'>('English');
   const [selectedLocId, setSelectedLocId] = useState(CHENNAI_LOCALITIES[0].id);
   const [focusedField, setFocusedField] = useState<string | null>(null);
@@ -213,10 +235,12 @@ export function AuthOnboarding({ onAuthenticated }: Props) {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+    <View style={{ flex: 1 }}>
+      <AmbientBackdrop />
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       {/* Header Block */}
       <View style={styles.topBar}>
-        <RpmLogo variant="dark" subtitle="SERVICES MARKETPLACE" />
+        <RpmLogo variant="light" subtitle="SERVICES MARKETPLACE" />
         <TouchableOpacity style={styles.demoBtn} onPress={completeDemoAuth}>
           <Text style={styles.demoBtnText}>Demo Login</Text>
         </TouchableOpacity>
@@ -501,14 +525,15 @@ export function AuthOnboarding({ onAuthenticated }: Props) {
           </TouchableOpacity>
         </View>
       )}
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
-    backgroundColor: COLORS.black,
+    backgroundColor: 'transparent',
     padding: SPACING.lg,
     gap: SPACING.blockGap,
     justifyContent: 'center',
@@ -517,7 +542,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: COLORS.black,
+    backgroundColor: 'transparent',
     paddingHorizontal: SPACING.sm,
     paddingVertical: SPACING.sm,
     marginBottom: SPACING.xs,
@@ -569,9 +594,11 @@ const styles = StyleSheet.create({
     color: COLORS.black,
   },
   card: {
-    backgroundColor: COLORS.white,
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
     borderRadius: RADIUS.card,
     padding: 24,
+    borderWidth: 1,
+    borderColor: COLORS.mintBorder,
   },
   pill: {
     flexDirection: 'row',

@@ -193,6 +193,28 @@ export function ProvidersPage() {
               <div>Submitted Docs: {selected.documentsSubmitted.join(', ')}</div>
               <div>Availability: {selected.availability.workingDays}, {selected.availability.hours}</div>
             </div>
+            {Array.isArray(selected.selectedCategories) && selected.selectedCategories.length > 0 && (
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/30 p-3.5 space-y-1.5">
+                <div className="font-bold text-emerald-950 dark:text-emerald-100">Selected Service Categories & Expert Pricing</div>
+                {selected.selectedCategories.map((sc) => {
+                  const expertPrice = sc.providerPrice ?? sc.defaultPrice ?? 0;
+                  return (
+                    <div key={sc.id} className="flex items-center justify-between rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5">
+                      <div>
+                        <span className="font-semibold">{sc.name}</span>
+                        {sc.defaultPrice && sc.providerPrice !== undefined && sc.providerPrice !== sc.defaultPrice && (
+                          <span className="ml-1.5 text-[10px] text-slate-400">(Default: ₹{sc.defaultPrice.toLocaleString('en-IN')})</span>
+                        )}
+                      </div>
+                      <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                        ₹{expertPrice.toLocaleString('en-IN')}
+                        {sc.customerPrice ? ` (Cust: ₹${sc.customerPrice.toLocaleString('en-IN')})` : ''}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-3.5 space-y-2">
               <div className="font-bold">Verification History</div>
               {selected.verificationHistory.map((h, i) => (
@@ -413,6 +435,45 @@ export function ProviderVerificationPage() {
                 )}
                 <div className="text-[11px] text-slate-500">{target.categoryRequirementNote}</div>
               </div>
+            </div>
+
+            {/* Selected Service Categories & Expert-Set Prices */}
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 p-3 space-y-1.5">
+              <div className="font-bold text-slate-800 dark:text-slate-100">
+                Selected Service Categories & Expert Pricing
+              </div>
+              {Array.isArray(target.selectedCategories) && target.selectedCategories.length > 0 ? (
+                <div className="space-y-1">
+                  {target.selectedCategories.map((sc) => {
+                    const expertPrice = sc.providerPrice ?? sc.defaultPrice ?? 0;
+                    return (
+                      <div key={sc.id} className="flex items-center justify-between rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5">
+                        <div>
+                          <span className="font-semibold text-slate-800 dark:text-slate-100">{sc.name}</span>
+                          {sc.defaultPrice && sc.providerPrice !== undefined && sc.providerPrice !== sc.defaultPrice && (
+                            <span className="ml-1.5 text-[10px] text-slate-400">(Default: ₹{sc.defaultPrice.toLocaleString('en-IN')})</span>
+                          )}
+                        </div>
+                        <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                          ₹{expertPrice.toLocaleString('en-IN')}
+                          {sc.customerPrice ? <span className="font-normal text-slate-500"> (Customer: ₹{sc.customerPrice.toLocaleString('en-IN')})</span> : null}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                (() => {
+                  const matchedCat = categories.find((c) => c.name === target.category);
+                  const basePrice = target.servicePrice ?? matchedCat?.defaultPrice ?? 1500;
+                  return (
+                    <div className="flex items-center justify-between rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5">
+                      <span className="font-semibold text-slate-800 dark:text-slate-100">{target.category}</span>
+                      <span className="font-bold text-emerald-700 dark:text-emerald-300">₹{basePrice.toLocaleString('en-IN')}</span>
+                    </div>
+                  );
+                })()
+              )}
             </div>
 
             {/* Visual Documents & Photos Gallery */}

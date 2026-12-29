@@ -96,6 +96,7 @@ export interface ServiceOffering {
   locations: string[];
   cancellationPolicy: string;
   rating: number;
+  reviewsCount?: number;
   featured?: boolean;
 }
 
@@ -138,6 +139,9 @@ export interface CustomerBooking {
     reason: string;
   }[];
   reviewed?: boolean;
+  customerRating?: number;
+  customerComplaint?: string;
+  processCompleted?: boolean;
 }
 
 export interface SavedAddress {

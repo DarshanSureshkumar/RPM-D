@@ -50,7 +50,7 @@ export default function App() {
 
   return (
     <SafeAreaView style={styles.root}>
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle={showSplash ? 'light-content' : 'dark-content'} />
       {session ? (
         <CustomerAppShell
           session={session}
@@ -75,6 +75,6 @@ export default function App() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: COLORS.black,
+    backgroundColor: COLORS.surfaceBg,
   },
 });

@@ -9,13 +9,16 @@ import {
   Alert,
   Image,
   ActivityIndicator,
+  BackHandler,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
+import { Check, CheckCircle2 } from 'lucide-react-native';
 import { COLORS } from '../theme';
 import { apiRequest, loginExpertJwt, registerExpertJwt } from '../services/apiClient';
 import { RpmLogo } from '../components/RpmLogo';
+import { AmbientBackdrop } from '../components/AmbientBackdrop';
 
 type Stage = 'splash' | 'login' | 'register';
 
@@ -84,13 +87,24 @@ function inferMimeType(fileName?: string, reportedMime?: string): string {
   return 'application/pdf';
 }
 
-const CATEGORIES = [
-  'Legal Services',
-  'Business Consulting',
-  'Technology',
-  'Education',
-  'Career Guidance',
-  'Personal Development',
+interface ServiceCategoryItem {
+  id: string;
+  name: string;
+  description?: string;
+  verificationRequirement?: string;
+  commissionPct: number;
+  defaultPrice: number;
+  order?: number;
+  active?: boolean;
+}
+
+const DEFAULT_SERVICE_CATEGORIES: ServiceCategoryItem[] = [
+  { id: 'cat-1', name: 'Legal Services', description: 'Property deeds, rental agreements, startup & civil advice.', commissionPct: 15, defaultPrice: 2000, order: 1, active: true },
+  { id: 'cat-2', name: 'Business Consulting', description: 'GST filing, MSME tax advisory & financial strategy.', commissionPct: 14, defaultPrice: 2500, order: 2, active: true },
+  { id: 'cat-3', name: 'Technology', description: 'Cloud architecture, software mentoring & system audits.', commissionPct: 12, defaultPrice: 3000, order: 3, active: true },
+  { id: 'cat-4', name: 'Education', description: 'Competitive exam mentoring & academic coaching.', commissionPct: 10, defaultPrice: 1200, order: 4, active: true },
+  { id: 'cat-5', name: 'Career Guidance', description: 'Resume strategy, mock interviews & executive transitions.', commissionPct: 12, defaultPrice: 1500, order: 5, active: true },
+  { id: 'cat-6', name: 'Personal Development', description: 'Public speaking, productivity & communication coaching.', commissionPct: 12, defaultPrice: 1500, order: 6, active: true },
 ];
 
 const INITIAL_DOCS: DocItem[] = [
@@ -139,6 +153,18 @@ export function ExpertiseAuth({ onLogin }: Props) {
   const [stage, setStage] = useState<Stage>('login');
   const [syncing, setSyncing] = useState(false);
 
+  // Android hardware back button: return from Register to Login
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (stage === 'register') {
+        setStage('login');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [stage]);
+
   // Login credentials
   const [email, setEmail] = useState('ramesh.adv@experts.in');
   const [password, setPassword] = useState('123456');
@@ -149,14 +175,48 @@ export function ExpertiseAuth({ onLogin }: Props) {
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [regCat, setRegCat] = useState('Legal Services');
+  const [availableCategories, setAvailableCategories] = useState<ServiceCategoryItem[]>(DEFAULT_SERVICE_CATEGORIES);
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>(['cat-1']);
+  const [categoryPrices, setCategoryPrices] = useState<Record<string, string>>(() => {
+    const initial: Record<string, string> = {};
+    DEFAULT_SERVICE_CATEGORIES.forEach((c) => {
+      initial[c.id] = String(c.defaultPrice);
+    });
+    return initial;
+  });
   const [regExpertiseId, setRegExpertiseId] = useState('');
   const [regExpertiseName, setRegExpertiseName] = useState('');
   const [dynamicExpertise, setDynamicExpertise] = useState<Array<{ id: string; name: string; categoryName: string }>>([]);
   const [regExpYears, setRegExpYears] = useState('5');
 
-  // Dynamically load Admin-created Areas of Expertise from shared backend
+  // Dynamically load existing Service Categories (with default prices) and Areas of Expertise from shared backend
   useEffect(() => {
     let active = true;
+    apiRequest<ServiceCategoryItem[]>('/api/v1/public/categories')
+      .then((cats) => {
+        if (!active || !Array.isArray(cats) || cats.length === 0) return;
+        const normalized = cats.map((c) => ({
+          ...c,
+          defaultPrice: Number(c.defaultPrice) || 1500,
+          commissionPct: Number(c.commissionPct) || 12,
+        }));
+        setAvailableCategories(normalized);
+        setCategoryPrices((prev) => {
+          const next = { ...prev };
+          normalized.forEach((c) => {
+            if (next[c.id] === undefined) next[c.id] = String(c.defaultPrice);
+          });
+          return next;
+        });
+        setSelectedCategoryIds((prev) => {
+          const valid = prev.filter((id) => normalized.some((c) => c.id === id));
+          if (valid.length > 0) return valid;
+          setRegCat(normalized[0].name);
+          return [normalized[0].id];
+        });
+      })
+      .catch(() => {});
+
     apiRequest<Array<{ id: string; name: string; categoryName: string }>>('/api/v1/public/expertise')
       .then((list) => {
         if (!active || !Array.isArray(list)) return;
@@ -164,7 +224,6 @@ export function ExpertiseAuth({ onLogin }: Props) {
         if (list.length > 0 && !regExpertiseId) {
           setRegExpertiseId(list[0].id);
           setRegExpertiseName(list[0].name);
-          setRegCat(list[0].categoryName || 'General');
         }
       })
       .catch(() => {});
@@ -172,6 +231,31 @@ export function ExpertiseAuth({ onLogin }: Props) {
       active = false;
     };
   }, []);
+
+  const selectedCategoryItems = availableCategories.filter((c) => selectedCategoryIds.includes(c.id));
+
+  const toggleCategorySelection = (cat: ServiceCategoryItem) => {
+    setSelectedCategoryIds((prev) => {
+      const exists = prev.includes(cat.id);
+      let next: string[];
+      if (exists) {
+        if (prev.length === 1) return prev; // Keep at least one category selected
+        next = prev.filter((id) => id !== cat.id);
+      } else {
+        next = [...prev, cat.id];
+      }
+      const primary = availableCategories.find((c) => c.id === next[0]);
+      if (primary) {
+        setRegCat(primary.name);
+        const matchingExp = dynamicExpertise.find((e) => e.categoryName.toLowerCase() === primary.name.toLowerCase());
+        if (matchingExp) {
+          setRegExpertiseId(matchingExp.id);
+          setRegExpertiseName(matchingExp.name);
+        }
+      }
+      return next;
+    });
+  };
 
   // Educational Qualification fields
   const [degree, setDegree] = useState('LL.B (Honours)');
@@ -450,6 +534,18 @@ export function ExpertiseAuth({ onLogin }: Props) {
       Alert.alert('Password Mismatch', 'Password and Confirm Password do not match.');
       return;
     }
+    if (selectedCategoryItems.length === 0) {
+      Alert.alert('Service Category Required', 'Please select at least one existing service category.');
+      return;
+    }
+    const invalidPriceCat = selectedCategoryItems.find((c) => {
+      const val = Number(categoryPrices[c.id]);
+      return Number.isNaN(val) || val <= 0;
+    });
+    if (invalidPriceCat) {
+      Alert.alert('Valid Service Price Required', `Please enter a valid price (₹) greater than 0 for "${invalidPriceCat.name}".`);
+      return;
+    }
     if (!degree.trim() || !institution.trim()) {
       Alert.alert('Educational Qualification Required', 'Please fill in your highest degree and university/institution.');
       return;
@@ -465,13 +561,29 @@ export function ExpertiseAuth({ onLogin }: Props) {
     let createdProviderId = 'prv-3';
     try {
       const { profilePhotoUrl, verificationDocuments } = buildVerificationPayload(regName.trim());
+      const primaryCat = selectedCategoryItems[0];
+      const selectedCategoriesPayload = selectedCategoryItems.map((c) => {
+        const enteredPrice = Math.max(1, Number(categoryPrices[c.id]) || Number(c.defaultPrice) || 1500);
+        const commPct = Number(c.commissionPct) || 12;
+        return {
+          id: c.id,
+          name: c.name,
+          providerPrice: enteredPrice,
+          defaultPrice: Number(c.defaultPrice) || 1500,
+          commissionPct: commPct,
+          customerPrice: Math.round(enteredPrice * (1 + commPct / 100)),
+        };
+      });
       const regRes = await registerExpertJwt({
         name: regName.trim(),
         email: regEmail.trim(),
         password: regPassword,
-        category: regCat,
+        categoryId: primaryCat.id,
+        category: primaryCat.name,
+        selectedCategories: selectedCategoriesPayload,
+        servicePrice: selectedCategoriesPayload[0]?.providerPrice || primaryCat.defaultPrice,
         expertiseAreaId: regExpertiseId || undefined,
-        expertiseArea: regExpertiseName || regCat,
+        expertiseArea: regExpertiseName || primaryCat.name,
         experienceYears: Number(regExpYears) || 3,
         educationalQualification: {
           degree: degree.trim(),
@@ -537,7 +649,10 @@ export function ExpertiseAuth({ onLogin }: Props) {
               <Text style={styles.galleryBtnText}>Upload from Gallery</Text>
             </TouchableOpacity>
             {livePhotoUri && (
-              <Text style={styles.docMeta} numberOfLines={1}>✓ {livePhotoName}</Text>
+              <View style={styles.inlineIconRow}>
+                <CheckCircle2 size={13} color={COLORS.brandPrimary} />
+                <Text style={[styles.docMeta, { marginTop: 0, flex: 1 }]} numberOfLines={1}>{livePhotoName}</Text>
+              </View>
             )}
           </View>
         </View>
@@ -618,9 +733,14 @@ export function ExpertiseAuth({ onLogin }: Props) {
                 <Text style={styles.docTitle}>
                   {doc.label} {doc.required ? '*' : '(Optional)'}
                 </Text>
-                <Text style={styles.docMeta} numberOfLines={1}>
-                  {doc.attached ? `✓ ${doc.fileName}` : doc.hint}
-                </Text>
+                {doc.attached ? (
+                  <View style={[styles.inlineIconRow, { marginTop: 2 }]}>
+                    <CheckCircle2 size={12} color={COLORS.brandPrimary} />
+                    <Text style={[styles.docMeta, { marginTop: 0, flex: 1 }]} numberOfLines={1}>{doc.fileName}</Text>
+                  </View>
+                ) : (
+                  <Text style={styles.docMeta} numberOfLines={1}>{doc.hint}</Text>
+                )}
               </View>
             </View>
             <View style={styles.docActionRow}>
@@ -673,7 +793,9 @@ export function ExpertiseAuth({ onLogin }: Props) {
   );
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+    <View style={{ flex: 1 }}>
+      <AmbientBackdrop />
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <View style={styles.topRow}>
         <RpmLogo variant="light" subtitle="EXPERTISE PORTAL" />
         <TouchableOpacity
@@ -818,27 +940,99 @@ export function ExpertiseAuth({ onLogin }: Props) {
             placeholder="e.g., 6"
           />
 
-          <Text style={styles.label}>Area of Expertise * (Dynamic from Admin)</Text>
+          <Text style={styles.label}>Select Service Categories * (Choose one or more)</Text>
           <View style={styles.chipWrap}>
-            {(dynamicExpertise.length > 0
-              ? dynamicExpertise
-              : CATEGORIES.map((c, idx) => ({ id: `cat-${idx}`, name: c, categoryName: c }))
-            ).map((item) => {
-              const active = regExpertiseId === item.id || (!regExpertiseId && regCat === item.categoryName);
+            {availableCategories.map((cat) => {
+              const active = selectedCategoryIds.includes(cat.id);
               return (
                 <TouchableOpacity
-                  key={item.id}
-                  onPress={() => {
-                    setRegExpertiseId(item.id);
-                    setRegExpertiseName(item.name);
-                    setRegCat(item.categoryName);
-                  }}
+                  key={cat.id}
+                  onPress={() => toggleCategorySelection(cat)}
                   style={[styles.chip, active && styles.chipActive]}
                 >
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{item.name}</Text>
+                  <View style={styles.inlineIconRow}>
+                    {active && <Check size={12} color={COLORS.brandDark} strokeWidth={2.8} />}
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{cat.name}</Text>
+                  </View>
                 </TouchableOpacity>
               );
             })}
+          </View>
+
+          {/* Editable Service Prices for Chosen Categories */}
+          {selectedCategoryItems.length > 0 && (
+            <View style={styles.priceListBox}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.priceListTitle}>Set Your Service Price (₹) *</Text>
+                <Text style={styles.requiredPill}>{selectedCategoryItems.length} Selected</Text>
+              </View>
+              <Text style={styles.priceListHint}>
+                Pre-filled with default category pricing. Enter your own service fee below.
+              </Text>
+              {selectedCategoryItems.map((cat) => {
+                const rawPrice = categoryPrices[cat.id] ?? String(cat.defaultPrice ?? 1500);
+                const numericPrice = Math.max(0, Number(rawPrice) || 0);
+                const commPct = Number(cat.commissionPct) || 12;
+                const customerPrice = Math.round(numericPrice * (1 + commPct / 100));
+                return (
+                  <View key={cat.id} style={styles.priceRowCard}>
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text style={styles.priceCatName}>{cat.name}</Text>
+                      {cat.description ? (
+                        <Text style={styles.priceCatDesc} numberOfLines={2}>{cat.description}</Text>
+                      ) : null}
+                      <Text style={styles.priceCommText}>
+                        Default: ₹{(Number(cat.defaultPrice) || 1500).toLocaleString('en-IN')} • +{commPct}% fee → Customer: ₹{customerPrice.toLocaleString('en-IN')}
+                      </Text>
+                    </View>
+                    <View style={styles.priceInputWrap}>
+                      <Text style={styles.priceInputLabel}>Your Price</Text>
+                      <View style={styles.priceInputBox}>
+                        <Text style={styles.priceCurrency}>₹</Text>
+                        <TextInput
+                          style={styles.priceInput}
+                          value={rawPrice}
+                          onChangeText={(txt) => {
+                            const cleaned = txt.replace(/[^0-9]/g, '');
+                            setCategoryPrices((prev) => ({ ...prev, [cat.id]: cleaned }));
+                          }}
+                          keyboardType="numeric"
+                          placeholder={String(cat.defaultPrice || 1500)}
+                        />
+                      </View>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+
+          <Text style={styles.label}>Area of Expertise * (Dynamic from Admin)</Text>
+          <View style={styles.chipWrap}>
+            {(() => {
+              const selectedNames = new Set(selectedCategoryItems.map((c) => c.name.toLowerCase()));
+              const matching = dynamicExpertise.filter((e) => selectedNames.has(e.categoryName.toLowerCase()));
+              const list = matching.length > 0
+                ? matching
+                : dynamicExpertise.length > 0
+                  ? dynamicExpertise
+                  : selectedCategoryItems.map((c) => ({ id: c.id, name: c.name, categoryName: c.name }));
+              return list.map((item) => {
+                const active = regExpertiseId === item.id || (!regExpertiseId && regCat === item.categoryName);
+                return (
+                  <TouchableOpacity
+                    key={item.id}
+                    onPress={() => {
+                      setRegExpertiseId(item.id);
+                      setRegExpertiseName(item.name);
+                    }}
+                    style={[styles.chip, active && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{item.name}</Text>
+                  </TouchableOpacity>
+                );
+              });
+            })()}
           </View>
 
           {renderQualificationAndDocs()}
@@ -851,12 +1045,13 @@ export function ExpertiseAuth({ onLogin }: Props) {
           </TouchableOpacity>
         </View>
       )}
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, backgroundColor: COLORS.mintBg, padding: 18, paddingBottom: 32 },
+  container: { flexGrow: 1, backgroundColor: 'transparent', padding: 18, paddingBottom: 32 },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   badge: { width: 40, height: 40, borderRadius: 13, backgroundColor: COLORS.brandDark, alignItems: 'center', justifyContent: 'center' },
@@ -901,6 +1096,7 @@ const styles = StyleSheet.create({
   docActionRow: { flexDirection: 'row', gap: 8 },
   docTitle: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary },
   docMeta: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2 },
+  inlineIconRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   uploadBtn: { flex: 1, borderWidth: 1, borderColor: COLORS.brandPrimary, borderRadius: 9, paddingHorizontal: 8, paddingVertical: 7, backgroundColor: COLORS.white, alignItems: 'center' },
   uploadBtnDone: { backgroundColor: COLORS.brandPrimary },
   uploadBtnText: { fontSize: 11, fontWeight: '700', color: COLORS.brandPrimary },
@@ -911,13 +1107,25 @@ const styles = StyleSheet.create({
   syncNowBtn: { marginTop: 12, borderWidth: 1.5, borderColor: COLORS.brandPrimary, backgroundColor: COLORS.mintBg, borderRadius: 11, paddingVertical: 10, alignItems: 'center' },
   syncNowBtnText: { color: COLORS.brandPrimary, fontSize: 12, fontWeight: '800' },
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
-  chip: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 99, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: COLORS.surfaceBg },
-  chipActive: { backgroundColor: COLORS.brandPrimary, borderColor: COLORS.brandPrimary },
+  chip: { borderWidth: 1, borderColor: COLORS.border, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: '#F4F5F3' },
+  chipActive: { backgroundColor: COLORS.brandForest, borderColor: COLORS.brandForest },
   chipText: { fontSize: 11, fontWeight: '600', color: COLORS.textSecondary },
-  chipTextActive: { color: COLORS.brandDark, fontWeight: '800' },
-  primaryBtn: { backgroundColor: COLORS.brandPrimary, borderRadius: 16, paddingVertical: 15, alignItems: 'center', marginTop: 16 },
-  primaryBtnText: { color: COLORS.brandDark, fontSize: 14, fontWeight: '800' },
-  secondaryBtn: { borderWidth: 1.5, borderColor: COLORS.mintBorder, borderRadius: 16, paddingVertical: 13, alignItems: 'center', marginTop: 10 },
+  chipTextActive: { color: COLORS.white, fontWeight: '700' },
+  priceListBox: { marginTop: 10, padding: 12, borderRadius: 14, backgroundColor: '#F4FBF7', borderWidth: 1, borderColor: COLORS.mintBorder, gap: 8 },
+  priceListTitle: { fontSize: 12, fontWeight: '800', color: COLORS.brandDark },
+  priceListHint: { fontSize: 10, color: COLORS.textSecondary, marginTop: -4 },
+  priceRowCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border, borderRadius: 11, padding: 10 },
+  priceCatName: { fontSize: 12, fontWeight: '800', color: COLORS.textPrimary },
+  priceCatDesc: { fontSize: 10, color: COLORS.textSecondary, marginTop: 2 },
+  priceCommText: { fontSize: 10, fontWeight: '600', color: COLORS.brandSecondary, marginTop: 3 },
+  priceInputWrap: { alignItems: 'flex-end', minWidth: 96 },
+  priceInputLabel: { fontSize: 9, fontWeight: '700', color: COLORS.textSecondary, textTransform: 'uppercase', marginBottom: 3 },
+  priceInputBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.mintBg, borderWidth: 1.5, borderColor: COLORS.brandPrimary, borderRadius: 9, paddingHorizontal: 8, paddingVertical: 4 },
+  priceCurrency: { fontSize: 13, fontWeight: '800', color: COLORS.brandDark, marginRight: 2 },
+  priceInput: { fontSize: 14, fontWeight: '900', color: COLORS.brandDark, minWidth: 56, paddingVertical: 2, textAlign: 'right' },
+  primaryBtn: { backgroundColor: COLORS.brandDark, borderRadius: 999, paddingVertical: 15, alignItems: 'center', marginTop: 16 },
+  primaryBtnText: { color: COLORS.white, fontSize: 14, fontWeight: '800' },
+  secondaryBtn: { borderWidth: 1.5, borderColor: COLORS.border, borderRadius: 999, paddingVertical: 13, alignItems: 'center', marginTop: 10, backgroundColor: COLORS.white },
   secondaryBtnText: { color: COLORS.brandDark, fontSize: 13, fontWeight: '700' },
   quickRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 },
   quickLinkBtn: { paddingVertical: 4 },

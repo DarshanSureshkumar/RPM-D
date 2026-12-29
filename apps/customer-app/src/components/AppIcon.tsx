@@ -114,6 +114,8 @@ interface AppIconProps {
   name: AppIconName;
   size?: number;
   color?: string;
+  fill?: string;
+  strokeWidth?: number;
 }
 
 /**
@@ -123,13 +125,16 @@ export function AppIcon({
   name,
   size = ICON_SPEC.nav,
   color = COLORS.black,
+  fill = 'none',
+  strokeWidth = ICON_SPEC.strokeWidth,
 }: AppIconProps) {
   const IconComponent = ICON_MAP[name];
   return (
     <IconComponent
       size={size}
       color={color}
-      strokeWidth={ICON_SPEC.strokeWidth}
+      fill={fill}
+      strokeWidth={strokeWidth}
     />
   );
 }

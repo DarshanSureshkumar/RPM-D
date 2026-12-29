@@ -109,7 +109,7 @@ export function RescheduleBookingModal({ booking, customerName, onClose, onResch
   };
 
   return (
-    <Modal visible={!!booking} animationType="fade" transparent>
+    <Modal visible={!!booking} animationType="fade" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.dialog}>
           {/* Top 56px Yellow Icon Circle */}

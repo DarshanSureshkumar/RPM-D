@@ -149,6 +149,13 @@ export function BookingCheckoutModal({
           ? `${service.expertName} Registered Chennai Office`
           : `${chosenAddr?.line1}, ${chosenAddr?.locality}, Chennai ${chosenAddr?.pincode}`;
 
+    const trimmedNotes = requirementText.trim();
+    const combinedRequirement = isQuote
+      ? trimmedNotes
+      : bookingModel === 'Recurring Booking'
+        ? (trimmedNotes ? `${recurringFreq} — ${trimmedNotes}` : recurringFreq)
+        : (trimmedNotes || undefined);
+
     const newBooking: CustomerBooking = {
       id: `bk-${Date.now()}`,
       bookingId,
@@ -163,7 +170,7 @@ export function BookingCheckoutModal({
       time: isQuote ? 'TBD after quote acceptance' : bookingModel === 'Instant Request' ? 'Immediate (Within 30m)' : selectedSlot,
       durationMins: service.durationMins,
       locationOrMeeting,
-      requirementText: isQuote ? requirementText.trim() : bookingModel === 'Recurring Booking' ? recurringFreq : undefined,
+      requirementText: combinedRequirement,
       quotationStatus: isQuote ? 'Requirement Submitted' : undefined,
       totalAmount: isQuote ? service.price : totalPayable,
       paymentMethod: isQuote ? undefined : paymentMethod,
@@ -188,7 +195,18 @@ export function BookingCheckoutModal({
   };
 
   return (
-    <Modal visible={!!service} animationType="slide" transparent>
+    <Modal
+      visible={!!service}
+      animationType="slide"
+      transparent
+      onRequestClose={() => {
+        if (step === 2) {
+          setStep(1);
+        } else {
+          onClose();
+        }
+      }}
+    >
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.sheetHeader}>
@@ -258,19 +276,7 @@ export function BookingCheckoutModal({
                   </View>
                 )}
 
-                {isQuote ? (
-                  <>
-                    <Text style={styles.label}>3. Describe Your Requirement (Quotation Request)</Text>
-                    <TextInput
-                      multiline
-                      numberOfLines={4}
-                      value={requirementText}
-                      onChangeText={setRequirementText}
-                      placeholder="Describe scope, documents, or timeline so the expert can send a quote..."
-                      style={[styles.input, { height: 90, textAlignVertical: 'top' }]}
-                    />
-                  </>
-                ) : (
+                {!isQuote && (
                   <>
                     {bookingModel === 'Recurring Booking' && (
                       <>
@@ -321,6 +327,32 @@ export function BookingCheckoutModal({
                   </>
                 )}
 
+                <Text style={styles.label}>
+                  {isQuote
+                    ? '3. Describe Your Requirement * (Quotation Request)'
+                    : 'Comments / Notes for the Expert (Optional)'}
+                </Text>
+                <Text style={styles.helperText}>
+                  {isQuote
+                    ? 'Share scope, documents, or timeline so the expert can prepare an accurate quote.'
+                    : 'Tell the expert what you need help with, key questions, or documents you plan to share.'}
+                </Text>
+                <TextInput
+                  multiline
+                  numberOfLines={4}
+                  maxLength={500}
+                  value={requirementText}
+                  onChangeText={setRequirementText}
+                  placeholder={
+                    isQuote
+                      ? 'Describe scope, documents, or timeline so the expert can send a quote...'
+                      : 'e.g., Need review of a 2BHK residential sale deed in Adyar, bringing parent deed & EC copy...'
+                  }
+                  placeholderTextColor={COLORS.textMuted}
+                  style={styles.commentInput}
+                />
+                <Text style={styles.charCount}>{requirementText.length}/500</Text>
+
                 <Text style={styles.label}>Booking For</Text>
                 <View style={styles.wrap}>
                   <TouchableOpacity
@@ -358,6 +390,12 @@ export function BookingCheckoutModal({
                   <Text style={styles.meta}>Model: {bookingModel} • Delivery: {deliveryMode}</Text>
                   <Text style={styles.meta}>Schedule: {selectedDate} • {isQuote ? 'Pending Quote' : selectedSlot}</Text>
                   <Text style={styles.meta}>Policy: {service.cancellationPolicy}</Text>
+                  {requirementText.trim() ? (
+                    <View style={styles.notePreviewBox}>
+                      <Text style={styles.notePreviewLabel}>Your Comments for the Expert</Text>
+                      <Text style={styles.notePreviewText}>{requirementText.trim()}</Text>
+                    </View>
+                  ) : null}
                 </View>
 
                 {!isQuote && (
@@ -466,6 +504,12 @@ export function BookingCheckoutModal({
                   <Text style={styles.meta}>Booking Status: {createdBooking.bookingStatus}</Text>
                   <Text style={styles.meta}>Payment Status: {createdBooking.paymentStatus}</Text>
                   <Text style={styles.meta}>Location/Link: {createdBooking.locationOrMeeting}</Text>
+                  {createdBooking.requirementText ? (
+                    <View style={styles.notePreviewBox}>
+                      <Text style={styles.notePreviewLabel}>Shared with Expert</Text>
+                      <Text style={styles.notePreviewText}>{createdBooking.requirementText}</Text>
+                    </View>
+                  ) : null}
                 </View>
                 <TouchableOpacity style={[styles.primaryBtn, { width: '100%' }]} onPress={onClose}>
                   <Text style={styles.primaryBtnText}>View in My Bookings</Text>
@@ -501,6 +545,12 @@ const styles = StyleSheet.create({
   addrRowActive: { backgroundColor: COLORS.accent },
   addrTitle: { fontFamily: FONTS.bold, fontSize: 13, color: COLORS.black },
   input: { height: 52, borderWidth: 2, borderColor: 'transparent', borderRadius: RADIUS.input, paddingHorizontal: 16, fontFamily: FONTS.medium, fontSize: 14, backgroundColor: COLORS.surface, color: COLORS.black },
+  helperText: { fontFamily: FONTS.regular, fontSize: 11, color: COLORS.textSecondary, marginBottom: 6, marginTop: -2, lineHeight: 16 },
+  commentInput: { minHeight: 96, borderWidth: 1.5, borderColor: COLORS.border, borderRadius: RADIUS.input, paddingHorizontal: 14, paddingVertical: 12, fontFamily: FONTS.medium, fontSize: 13, backgroundColor: COLORS.surface, color: COLORS.black, textAlignVertical: 'top' },
+  charCount: { fontFamily: FONTS.medium, fontSize: 10, color: COLORS.textMuted, textAlign: 'right', marginTop: 4 },
+  notePreviewBox: { marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border },
+  notePreviewLabel: { fontFamily: FONTS.bold, fontSize: 11, color: COLORS.primary, marginBottom: 2 },
+  notePreviewText: { fontFamily: FONTS.regular, fontSize: 12, color: COLORS.black, lineHeight: 17 },
   couponRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
   applyBtn: { backgroundColor: COLORS.black, borderRadius: RADIUS.pill, paddingHorizontal: 18, height: 52, justifyContent: 'center' },
   applyBtnText: { fontFamily: FONTS.bold, color: COLORS.accent, fontSize: 13 },

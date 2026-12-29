@@ -11,21 +11,93 @@ const ALL_DELIVERY_MODES: DeliveryMode[] = ['Online', 'At Provider Location', 'A
 
 /* 03A. CATEGORIES */
 export function CategoriesPage() {
-  const { categories, setCategories, addToast } = useAdmin();
+  const { categories, setCategories, currentRole, logActivity, addToast } = useAdmin();
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
   const [req, setReq] = useState('Qualification Proof + Govt Photo ID');
+  const [defaultPrice, setDefaultPrice] = useState('1500');
+  const [commissionPct, setCommissionPct] = useState('12');
 
-  const handleAdd = (e: React.FormEvent) => {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editPrice, setEditPrice] = useState('');
+  const [editCommission, setEditCommission] = useState('');
+  const [editReq, setEditReq] = useState('');
+
+  const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    setCategories((prev) => [
-      ...prev,
-      { id: `cat-${Date.now()}`, name: name.trim(), description: desc || 'Configurable service category.', verificationRequirement: req, commissionPct: 12, order: prev.length + 1, active: true },
-    ]);
-    addToast(`Added category "${name.trim()}".`, 'success');
+    const priceNum = Math.max(0, Number(defaultPrice) || 1500);
+    const commNum = Math.max(0, Number(commissionPct) || 12);
+    const fallbackCat = {
+      id: `cat-${Date.now()}`,
+      name: name.trim(),
+      description: desc.trim() || 'Configurable service category.',
+      verificationRequirement: req.trim() || 'Qualification Proof + Govt Photo ID',
+      commissionPct: commNum,
+      defaultPrice: priceNum,
+      order: categories.length + 1,
+      active: true,
+    };
+    const created = await apiRequest<typeof fallbackCat>('/api/v1/categories', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: fallbackCat.name,
+        description: fallbackCat.description,
+        verificationRequirement: fallbackCat.verificationRequirement,
+        commissionPct: commNum,
+        defaultPrice: priceNum,
+        actor: 'Kavya Sharma',
+        role: currentRole,
+      }),
+    }).catch(() => fallbackCat);
+
+    setCategories((prev) => [...prev, { ...fallbackCat, ...created, defaultPrice: Number(created.defaultPrice ?? priceNum) }]);
+    logActivity('Created Category', created.name, 'None', `₹${priceNum} • ${commNum}% comm`, 'Added category with default service price');
+    addToast(`Added category "${name.trim()}" (₹${priceNum.toLocaleString('en-IN')}) — synced to Expertise App.`, 'success');
     setName('');
     setDesc('');
+    setDefaultPrice('1500');
+    setCommissionPct('12');
+  };
+
+  const startEdit = (c: (typeof categories)[number]) => {
+    setEditingId(c.id);
+    setEditPrice(String(c.defaultPrice ?? 1500));
+    setEditCommission(String(c.commissionPct ?? 12));
+    setEditReq(c.verificationRequirement || '');
+  };
+
+  const saveEdit = async (c: (typeof categories)[number]) => {
+    const nextPrice = Math.max(0, Number(editPrice) || 0);
+    const nextComm = Math.max(0, Number(editCommission) || 0);
+    const nextReq = editReq.trim() || c.verificationRequirement;
+    setCategories((prev) =>
+      prev.map((x) => (x.id === c.id ? { ...x, defaultPrice: nextPrice, commissionPct: nextComm, verificationRequirement: nextReq } : x))
+    );
+    await apiRequest(`/api/v1/categories/${c.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        defaultPrice: nextPrice,
+        commissionPct: nextComm,
+        verificationRequirement: nextReq,
+        actor: 'Kavya Sharma',
+        role: currentRole,
+        reason: 'Updated default service price & commission',
+      }),
+    }).catch(() => {});
+    logActivity('Updated Category Pricing', c.name, `₹${c.defaultPrice ?? 1500} (${c.commissionPct}%)`, `₹${nextPrice} (${nextComm}%)`, 'Admin category price update');
+    addToast(`Updated "${c.name}" default service price to ₹${nextPrice.toLocaleString('en-IN')}.`, 'success');
+    setEditingId(null);
+  };
+
+  const toggleActive = async (c: (typeof categories)[number]) => {
+    const nextActive = !c.active;
+    setCategories((prev) => prev.map((x) => (x.id === c.id ? { ...x, active: nextActive } : x)));
+    apiRequest(`/api/v1/categories/${c.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ active: nextActive, actor: 'Kavya Sharma', role: currentRole, reason: nextActive ? 'Activated category' : 'Deactivated category' }),
+    }).catch(() => {});
+    addToast(`${nextActive ? 'Activated' : 'Deactivated'} "${c.name}".`, 'info');
   };
 
   const move = (idx: number, dir: -1 | 1) => {
@@ -33,36 +105,84 @@ export function CategoriesPage() {
     if (t < 0 || t >= categories.length) return;
     const copy = [...categories];
     [copy[idx], copy[t]] = [copy[t], copy[idx]];
-    setCategories(copy.map((c, i) => ({ ...c, order: i + 1 })));
+    const reordered = copy.map((c, i) => ({ ...c, order: i + 1 }));
+    setCategories(reordered);
+    [reordered[idx], reordered[t]].forEach((item) => {
+      apiRequest(`/api/v1/categories/${item.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ order: item.order, actor: 'Kavya Sharma', role: currentRole, reason: 'Reordered categories' }),
+      }).catch(() => {});
+    });
   };
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Categories" subtitle="Dynamic marketplace hierarchy: Category → Area of Expertise → Service → Provider's Offering" />
-      <form onSubmit={handleAdd} className="admin-card p-4 grid grid-cols-1 gap-2 sm:grid-cols-4 text-xs">
+      <PageHeader title="Categories & Default Service Pricing" subtitle="Dynamic marketplace hierarchy & default service prices shown to experts during registration" />
+      <form onSubmit={handleAdd} className="admin-card p-4 grid grid-cols-1 gap-2 sm:grid-cols-6 text-xs">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New Category Name" className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2" />
         <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Short description" className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2" />
-        <input value={req} onChange={(e) => setReq(e.target.value)} placeholder="Category verification requirement" className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2" />
+        <input value={req} onChange={(e) => setReq(e.target.value)} placeholder="Verification requirement" className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2" />
+        <input type="number" min={0} value={defaultPrice} onChange={(e) => setDefaultPrice(e.target.value)} placeholder="Service Price (₹)" className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2" />
+        <input type="number" min={0} max={50} value={commissionPct} onChange={(e) => setCommissionPct(e.target.value)} placeholder="Commission %" className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2" />
         <button type="submit" className="rounded-lg bg-emerald-800 px-4 py-2 font-semibold text-white cursor-pointer">+ Add Category</button>
       </form>
       <div className="space-y-2.5">
-        {categories.map((c, idx) => (
-          <div key={c.id} className="admin-card p-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs">
-            <div>
-              <div className="font-bold">#{c.order} {c.name} <span className="text-emerald-700">({c.commissionPct}% comm)</span></div>
-              <div className="text-slate-500">{c.description}</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">Verification rule: <strong>{c.verificationRequirement}</strong></div>
+        {categories.map((c, idx) => {
+          const basePrice = c.defaultPrice ?? 1500;
+          const customerEst = Math.round(basePrice * (1 + (c.commissionPct || 0) / 100));
+          const isEditing = editingId === c.id;
+          return (
+            <div key={c.id} className="admin-card p-4 flex flex-col gap-3 text-xs">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 font-bold">
+                    <span>#{c.order} {c.name}</span>
+                    <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                      Service Price: ₹{basePrice.toLocaleString('en-IN')}
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      ({c.commissionPct}% comm • Customer: ₹{customerEst.toLocaleString('en-IN')})
+                    </span>
+                  </div>
+                  <div className="text-slate-500 mt-0.5">{c.description}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">Verification rule: <strong>{c.verificationRequirement}</strong></div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <StatusBadge status={c.active ? 'Active' : 'Inactive'} />
+                  <button onClick={() => (isEditing ? setEditingId(null) : startEdit(c))} className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 font-semibold cursor-pointer inline-flex items-center gap-1">
+                    <Pencil className="h-3 w-3" /> {isEditing ? 'Cancel' : 'Edit Price'}
+                  </button>
+                  <button onClick={() => move(idx, -1)} className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 cursor-pointer"><ArrowUp className="h-3.5 w-3.5" /></button>
+                  <button onClick={() => move(idx, 1)} className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 cursor-pointer"><ArrowDown className="h-3.5 w-3.5" /></button>
+                  <button onClick={() => toggleActive(c)} className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 font-semibold cursor-pointer">
+                    {c.active ? 'Deactivate' : 'Activate'}
+                  </button>
+                </div>
+              </div>
+              {isEditing && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-4 border-t border-slate-200 dark:border-slate-700 pt-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">Default Service Price (₹)</label>
+                    <input type="number" min={0} value={editPrice} onChange={(e) => setEditPrice(e.target.value)} className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5" />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">Commission %</label>
+                    <input type="number" min={0} max={50} value={editCommission} onChange={(e) => setEditCommission(e.target.value)} className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5" />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">Verification Requirement</label>
+                    <input value={editReq} onChange={(e) => setEditReq(e.target.value)} className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-1.5" />
+                  </div>
+                  <div className="flex items-end">
+                    <button type="button" onClick={() => saveEdit(c)} className="w-full rounded-lg bg-emerald-800 px-3 py-1.5 font-semibold text-white cursor-pointer">
+                      Save Changes
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-            <div className="flex items-center gap-1.5">
-              <StatusBadge status={c.active ? 'Active' : 'Inactive'} />
-              <button onClick={() => move(idx, -1)} className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 cursor-pointer"><ArrowUp className="h-3.5 w-3.5" /></button>
-              <button onClick={() => move(idx, 1)} className="rounded-lg border border-slate-200 dark:border-slate-700 p-1.5 cursor-pointer"><ArrowDown className="h-3.5 w-3.5" /></button>
-              <button onClick={() => setCategories((prev) => prev.map((x) => (x.id === c.id ? { ...x, active: !x.active } : x)))} className="rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1 font-semibold cursor-pointer">
-                {c.active ? 'Deactivate' : 'Activate'}
-              </button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -242,6 +362,7 @@ export function AreasOfExpertisePage() {
               description: description.trim() || `Configurable category: ${newCatName.trim()}`,
               verificationRequirement: qualificationField.trim() || 'Govt Photo ID + Qualification',
               commissionPct: 12,
+              defaultPrice: 1500,
               order: prev.length + 1,
               active: true,
             },

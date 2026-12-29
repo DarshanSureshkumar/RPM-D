@@ -1,59 +1,60 @@
 /**
  * RPM DScheduling shared design tokens (Expertise App).
- * Emerald / mint design language shared with the Customer App and Admin Panel.
+ * Clean editorial white, vibrant electric lime (#C5F839), and jet-black charcoal (#111815).
  */
 export const COLORS = {
   // Brand
-  brandDark: '#173D35', // Secondary – dark green (hero cards, headings)
-  brandPrimary: '#00C99A', // Primary – emerald (buttons, active states)
-  brandSecondary: '#0A8F6F', // Deeper emerald for readable text/links on white
-  brandAccent: '#00B48A',
-  mintLight: '#DDF8EC',
-  mintBg: '#F5FAF7',
-  mintBorder: '#BFEFDB',
+  brandDark: '#111815', // Primary dark ink & pill CTAs
+  brandForest: '#0D3324', // Deep forest green for active filter pills
+  brandPrimary: '#C5F839', // Signature electric lime accent
+  brandSecondary: '#2E6F40', // Readable botanical green for links/meta accents
+  brandAccent: '#B5EE26',
+  mintLight: '#F5FCE6', // Soft lime-tinted cards & stat strips
+  mintBg: '#F8F9F7', // Whisper-light editorial canvas
+  mintBorder: '#E3F2C1', // Delicate lime hairline border
 
   // Surfaces & text
   white: '#FFFFFF',
-  surfaceBg: '#F4F9F6',
-  surfaceElevated: '#FAFDFA',
-  textPrimary: '#12211D',
-  textSecondary: '#4E615B',
-  textMuted: '#7F918B',
-  border: '#E2EEE8',
+  surfaceBg: '#F8F9F7',
+  surfaceElevated: '#FFFFFF',
+  textPrimary: '#111815',
+  textSecondary: '#6B7280',
+  textMuted: '#9CA3AF',
+  border: '#ECEEEB',
 
   // Status
-  amberBg: '#FFF3E0',
-  amberText: '#B45309',
-  redBg: '#FFE8EC',
-  redText: '#D23A4E',
-  blueBg: '#E6F2FF',
-  blueText: '#1D64C2',
+  amberBg: '#FEF9C3',
+  amberText: '#A16207',
+  redBg: '#FEF2F2',
+  redText: '#DC2626',
+  blueBg: '#EFF6FF',
+  blueText: '#1D4ED8',
 };
 
-export const RADIUS = { sm: 10, md: 15, lg: 20, xl: 26, pill: 999 };
+export const RADIUS = { sm: 10, md: 16, lg: 20, xl: 26, pill: 999 };
 
 export const SPACING = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 };
 
 export const SHADOW = {
   card: {
-    shadowColor: '#173D35',
-    shadowOpacity: 0.075,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 3,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.045,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
   },
   floating: {
-    shadowColor: '#173D35',
-    shadowOpacity: 0.16,
-    shadowRadius: 22,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 10,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.1,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
   },
   glow: {
-    shadowColor: '#00C99A',
-    shadowOpacity: 0.28,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 5,
+    shadowColor: '#111815',
+    shadowOpacity: 0.14,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
   },
 };

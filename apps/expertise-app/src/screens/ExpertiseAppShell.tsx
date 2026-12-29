@@ -14,14 +14,92 @@ import {
   Image,
   Platform,
   StatusBar,
+  BackHandler,
 } from 'react-native';
+import {
+  Bell,
+  Calendar,
+  CalendarDays,
+  CheckCircle2,
+  ChevronRight,
+  ClipboardList,
+  Clock,
+  Globe,
+  Hand,
+  Home,
+  Hourglass,
+  Mail,
+  MapPin,
+  Phone,
+  Plus,
+  RefreshCw,
+  Smartphone,
+  Sparkles,
+  Star,
+  Target,
+  User,
+  Video,
+  Wallet,
+  Wrench,
+  X,
+  Zap,
+} from 'lucide-react-native';
 import { COLORS, SHADOW } from '../theme';
 import { apiRequest } from '../services/apiClient';
 import { ExpertSession } from './ExpertiseAuth';
 import { RpmLogo } from '../components/RpmLogo';
+import { SlideToAccept } from '../components/SlideToAccept';
+import { AmbientBackdrop } from '../components/AmbientBackdrop';
 
 const EXPERT_HERO_IMG = require('../../assets/images/rpm-expert-dashboard.jpg');
 const TRUST_IMG = require('../../assets/images/rpm-verified-trust.jpg');
+
+function getBookingStatusMeta(status: string) {
+  switch (status) {
+    case 'Confirmed':
+      return { label: 'Confirmed', bg: '#ECFDF5', text: '#047857', dot: '#10B981', accent: '#10B981' };
+    case 'Awaiting Provider Response':
+      return { label: 'Pending Reply', bg: '#FEF3C7', text: '#B45309', dot: '#F59E0B', accent: '#F59E0B' };
+    case 'Requested':
+      return { label: 'New Request', bg: '#EFF6FF', text: '#1D4ED8', dot: '#3B82F6', accent: '#3B82F6' };
+    case 'In Progress':
+      return { label: 'In Progress', bg: '#F0FDFA', text: '#0F766E', dot: '#14B8A6', accent: '#14B8A6' };
+    case 'Completed':
+      return { label: 'Completed', bg: '#F1F5F9', text: '#334155', dot: '#64748B', accent: '#64748B' };
+    case 'Cancelled':
+    case 'Rejected':
+      return { label: status, bg: '#FEF2F2', text: '#B91C1C', dot: '#EF4444', accent: '#EF4444' };
+    default:
+      return { label: status, bg: '#F1F5F9', text: '#334155', dot: '#64748B', accent: '#94A3B8' };
+  }
+}
+
+function getPaymentMeta(status: string) {
+  if (status === 'Collected' || status === 'Paid') {
+    return { label: 'Paid', bg: '#ECFDF5', text: '#047857' };
+  }
+  if (status === 'Refunded' || status === 'Partially Refunded') {
+    return { label: status, bg: '#F1F5F9', text: '#475569' };
+  }
+  return { label: 'Unpaid', bg: '#FFFBEB', text: '#B45309' };
+}
+
+function formatDeliveryMode(mode: string) {
+  if (mode === 'At Provider Location') return 'At Your Office';
+  if (mode === 'At Customer Location') return 'Client Visit';
+  if (mode === 'Online') return 'Online Call';
+  return mode;
+}
+
+function getInitials(name?: string) {
+  return (name || 'C')
+    .split(' ')
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+}
 
 type BottomTab = 'home' | 'services' | 'bookings' | 'earnings' | 'profile';
 type SubScreen = null | 'availability' | 'reviews' | 'notifications' | 'support' | 'verification' | 'about';
@@ -75,6 +153,11 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
 
   // Modals
   const [addServiceOpen, setAddServiceOpen] = useState(false);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [withdrawAmt, setWithdrawAmt] = useState('');
+  const [withdrawMethod, setWithdrawMethod] = useState<'Bank Transfer' | 'UPI'>('Bank Transfer');
+  const [withdrawDest, setWithdrawDest] = useState('');
+  const [withdrawing, setWithdrawing] = useState(false);
   const [newSrv, setNewSrv] = useState({
     name: '',
     description: '',
@@ -170,6 +253,42 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
     fetchState();
   }, [fetchState]);
 
+  // Android hardware back button: close modals -> exit sub-screen -> return to Home tab
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (withdrawOpen) {
+        setWithdrawOpen(false);
+        return true;
+      }
+      if (detailBk) {
+        setDetailBk(null);
+        return true;
+      }
+      if (quoteTarget) {
+        setQuoteTarget(null);
+        return true;
+      }
+      if (rejectTarget) {
+        setRejectTarget(null);
+        return true;
+      }
+      if (addServiceOpen) {
+        setAddServiceOpen(false);
+        return true;
+      }
+      if (subScreen) {
+        setSubScreen(null);
+        return true;
+      }
+      if (activeTab !== 'home') {
+        setActiveTab('home');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [withdrawOpen, detailBk, quoteTarget, rejectTarget, addServiceOpen, subScreen, activeTab]);
+
   const me = useMemo(() => {
     if (!state) return null;
     return state.providers.find((p) => p.id === session.providerId) || state.providers[0];
@@ -259,6 +378,56 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
     }
   };
 
+  const openWithdrawModal = () => {
+    const avail = Number(me?.walletBalance ?? me?.pendingPayout) || 0;
+    setWithdrawAmt(avail > 0 ? String(avail) : '');
+    setWithdrawDest(
+      withdrawMethod === 'UPI'
+        ? `${(me?.email || 'expert').split('@')[0]}@okhdfcbank`
+        : (me?.bankAccountMasked || 'HDFC •••• 7812')
+    );
+    setWithdrawOpen(true);
+  };
+
+  const handleWithdraw = async () => {
+    if (!me) return;
+    const avail = Number(me.walletBalance ?? me.pendingPayout) || 0;
+    const amt = Math.round(Number(withdrawAmt) || 0);
+    if (amt <= 0) {
+      Alert.alert('Invalid Amount', 'Please enter a withdrawal amount greater than ₹0.');
+      return;
+    }
+    if (amt > avail) {
+      Alert.alert('Insufficient Balance', `You can withdraw up to ₹${avail.toLocaleString('en-IN')}.`);
+      return;
+    }
+    if (!withdrawDest.trim()) {
+      Alert.alert('Destination Required', `Please enter your ${withdrawMethod === 'UPI' ? 'UPI ID' : 'bank account details'}.`);
+      return;
+    }
+    setWithdrawing(true);
+    try {
+      const res = await apiRequest<{ payout: { payoutId: string }; walletBalance: number }>(`/api/v1/providers/${me.id}/withdraw`, {
+        method: 'POST',
+        body: JSON.stringify({
+          amount: amt,
+          payoutMethod: withdrawMethod,
+          accountDetails: withdrawDest.trim(),
+        }),
+      });
+      setWithdrawOpen(false);
+      await fetchState();
+      Alert.alert(
+        'Withdrawal Processed',
+        `₹${amt.toLocaleString('en-IN')} has been transferred via ${withdrawMethod} (${res.payout.payoutId}).\nRemaining Wallet Balance: ₹${Number(res.walletBalance || 0).toLocaleString('en-IN')}.`
+      );
+    } catch (e) {
+      Alert.alert('Withdrawal Failed', String(e));
+    } finally {
+      setWithdrawing(false);
+    }
+  };
+
   const handleSaveAvailability = async () => {
     if (!me) return;
     try {
@@ -309,31 +478,40 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
 
   return (
     <View style={styles.root}>
+      <AmbientBackdrop />
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.brandRow}>
           {subScreen ? (
-            <TouchableOpacity onPress={() => setSubScreen(null)}>
+            <TouchableOpacity onPress={() => setSubScreen(null)} style={styles.headerBackPill}>
               <Text style={styles.backText}>← Back</Text>
             </TouchableOpacity>
           ) : (
             <>
-              <RpmLogo variant="light" compact size="sm" />
+              <View style={styles.headerAvatar}>
+                <Text style={styles.headerAvatarText}>{getInitials(me?.name || session.name)}</Text>
+              </View>
               <View>
-                <Text style={styles.headerTitle}>RPM Expertise</Text>
-                <Text style={styles.headerSub}>
-                  {me?.verificationStatus} • {syncError ? 'Offline' : 'Live Synced'}
+                <View style={styles.inlineRow}>
+                  <MapPin size={11} color={COLORS.brandSecondary} />
+                  <Text style={styles.headerSub}>
+                    {me?.city || 'Chennai'} • {me?.verificationStatus || 'Active'}
+                  </Text>
+                </View>
+                <Text style={styles.headerTitle} numberOfLines={1}>
+                  {me?.name || 'RPM Expertise'}
                 </Text>
               </View>
             </>
           )}
         </View>
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          <TouchableOpacity onPress={fetchState} style={styles.iconPill}>
-            <Text style={styles.iconPillText}>↻ Sync</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <TouchableOpacity onPress={fetchState} style={styles.headerCircleBtn} accessibilityLabel="Sync">
+            <RefreshCw size={16} color={COLORS.brandDark} />
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => setSubScreen('notifications')} style={styles.iconPill}>
-            <Text style={styles.iconPillText}>Alerts ({unreadNotifs})</Text>
+          <TouchableOpacity onPress={() => setSubScreen('notifications')} style={styles.headerCircleBtn} accessibilityLabel="Notifications">
+            <Bell size={17} color={COLORS.brandDark} />
+            {unreadNotifs > 0 && <View style={styles.notifDot} />}
           </TouchableOpacity>
         </View>
       </View>
@@ -398,10 +576,18 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
 
         {subScreen === 'reviews' && (
           <>
-            <Text style={styles.sectionTitle}>Ratings & Reviews (★ {me?.rating || 4.9})</Text>
+            <View style={[styles.inlineRow, { marginBottom: 10, marginTop: 6 }]}>
+              <Text style={[styles.sectionTitle, { marginBottom: 0, marginTop: 0 }]}>Ratings & Reviews (</Text>
+              <Star size={15} color="#F59E0B" fill="#F59E0B" />
+              <Text style={[styles.sectionTitle, { marginBottom: 0, marginTop: 0 }]}>{me?.rating || 4.9})</Text>
+            </View>
             {myReviews.map((r) => (
               <View key={r.id} style={styles.card}>
-                <Text style={styles.cardTitle}>{r.customerName} • ★ {r.rating}</Text>
+                <View style={styles.inlineRow}>
+                  <Text style={styles.cardTitle}>{r.customerName} •</Text>
+                  <Star size={13} color="#F59E0B" fill="#F59E0B" />
+                  <Text style={styles.cardTitle}>{r.rating}</Text>
+                </View>
                 <Text style={styles.meta}>Booking: {r.bookingId} • {r.date}</Text>
                 <Text style={[styles.meta, { marginTop: 4 }]}>{r.comment}</Text>
               </View>
@@ -472,62 +658,168 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
               </View>
             )}
 
-            <View style={styles.hero}>
-              <Text style={styles.heroSub}>✨ {me.category} • 📍 {me.city}</Text>
-              <Text style={styles.heroTitle}>Welcome, {me.name} 👋</Text>
+            <View style={styles.editorialHero}>
               <Image source={EXPERT_HERO_IMG} style={styles.heroArt} resizeMode="cover" />
-              <Text style={[styles.heroSub, { marginTop: 10 }]}>🎯 Profile Completion: 95% • ⭐ {me.rating} ({me.reviewsCount} reviews)</Text>
+              <View style={styles.heroBody}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.heroTitleLight} numberOfLines={1}>{me.name}</Text>
+                    <Text style={styles.heroMetaLight} numberOfLines={1}>
+                      {me.category} • {me.city}
+                    </Text>
+                  </View>
+                  <View style={styles.limePillBadge}>
+                    <Text style={styles.limePillBadgeText}>95% Profile</Text>
+                  </View>
+                </View>
+
+                {/* Signature 3-Column Soft-Lime Stat Bar */}
+                <View style={styles.limeStatBar}>
+                  <View style={styles.limeStatCol}>
+                    <View style={styles.inlineRow}>
+                      <Star size={13} color="#F59E0B" fill="#F59E0B" />
+                      <Text style={styles.limeStatVal}>{me.rating}</Text>
+                    </View>
+                    <Text style={styles.limeStatLbl}>({me.reviewsCount} reviews)</Text>
+                  </View>
+                  <View style={styles.limeStatDivider} />
+                  <View style={styles.limeStatCol}>
+                    <Text style={styles.limeStatVal}>{myBookings.filter((b) => b.isToday).length}</Text>
+                    <Text style={styles.limeStatLbl}>Today</Text>
+                  </View>
+                  <View style={styles.limeStatDivider} />
+                  <View style={styles.limeStatCol}>
+                    <Text style={styles.limeStatVal}>₹{(Number(me.walletBalance ?? me.pendingPayout) || 0).toLocaleString('en-IN')}</Text>
+                    <Text style={styles.limeStatLbl}>Withdrawable</Text>
+                  </View>
+                </View>
+              </View>
             </View>
 
             <View style={styles.kpiGrid}>
               <View style={styles.kpiBox}>
-                <Text style={styles.kpiVal}>📅 {myBookings.filter((b) => b.isToday).length}</Text>
-                <Text style={styles.kpiLbl}>Today&apos;s Bookings</Text>
-              </View>
-              <View style={styles.kpiBox}>
-                <Text style={styles.kpiVal}>🔔 {myBookings.filter((b) => ['Requested', 'Awaiting Provider Response'].includes(b.bookingStatus)).length}</Text>
+                <View style={styles.kpiIconCircle}>
+                  <Bell size={16} color={COLORS.brandDark} />
+                </View>
+                <Text style={styles.kpiVal}>{myBookings.filter((b) => ['Requested', 'Awaiting Provider Response'].includes(b.bookingStatus)).length}</Text>
                 <Text style={styles.kpiLbl}>New Requests</Text>
               </View>
               <View style={styles.kpiBox}>
-                <Text style={styles.kpiVal}>💰 ₹{(me.totalEarnings || 0).toLocaleString('en-IN')}</Text>
+                <View style={styles.kpiIconCircle}>
+                  <Wallet size={16} color={COLORS.brandDark} />
+                </View>
+                <Text style={styles.kpiVal}>₹{(me.totalEarnings || 0).toLocaleString('en-IN')}</Text>
                 <Text style={styles.kpiLbl}>Net Earnings</Text>
               </View>
-              <View style={styles.kpiBox}>
-                <Text style={styles.kpiVal}>⏳ ₹{(me.pendingPayout || 0).toLocaleString('en-IN')}</Text>
-                <Text style={styles.kpiLbl}>Pending Payout</Text>
-              </View>
             </View>
 
-            {/* Quick Actions */}
-            <Text style={styles.sectionTitle}>⚡ Quick Actions</Text>
+            {/* Quick Actions (Soft-Lime Category Tile Style) */}
+            <Text style={styles.sectionTitle}>Quick Actions</Text>
             <View style={styles.quickGrid}>
-              <TouchableOpacity style={styles.quickBtn} onPress={() => setAddServiceOpen(true)}>
-                <Text style={styles.quickBtnText}>➕ Add Service</Text>
+              <TouchableOpacity style={styles.quickTile} onPress={() => setAddServiceOpen(true)}>
+                <View style={styles.quickTileIcon}>
+                  <Plus size={18} color={COLORS.brandDark} />
+                </View>
+                <Text style={styles.quickTileText}>Add Service</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.quickBtn} onPress={() => setSubScreen('availability')}>
-                <Text style={styles.quickBtnText}>🗓️ Availability</Text>
+              <TouchableOpacity style={styles.quickTile} onPress={() => setSubScreen('availability')}>
+                <View style={styles.quickTileIcon}>
+                  <CalendarDays size={18} color={COLORS.brandDark} />
+                </View>
+                <Text style={styles.quickTileText}>Availability</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.quickBtn} onPress={() => setActiveTab('bookings')}>
-                <Text style={styles.quickBtnText}>📋 View Bookings</Text>
+              <TouchableOpacity style={styles.quickTile} onPress={() => setActiveTab('bookings')}>
+                <View style={styles.quickTileIcon}>
+                  <ClipboardList size={18} color={COLORS.brandDark} />
+                </View>
+                <Text style={styles.quickTileText}>Bookings</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.quickBtn} onPress={() => setActiveTab('profile')}>
-                <Text style={styles.quickBtnText}>👤 Update Profile</Text>
+              <TouchableOpacity style={styles.quickTile} onPress={() => setActiveTab('profile')}>
+                <View style={styles.quickTileIcon}>
+                  <User size={18} color={COLORS.brandDark} />
+                </View>
+                <Text style={styles.quickTileText}>Profile</Text>
               </TouchableOpacity>
             </View>
 
-            {/* Pending Requests Preview */}
-            <Text style={styles.sectionTitle}>Actionable Requests & Quotations</Text>
-            {myBookings.slice(0, 3).map((b) => (
-              <View key={b.id} style={styles.card}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.mono}>{b.bookingId}</Text>
-                  <Text style={styles.badge}>{b.bookingStatus}</Text>
-                </View>
-                <Text style={[styles.cardTitle, { marginTop: 4 }]}>{b.serviceName}</Text>
-                <Text style={styles.meta}>{b.customerName} ({b.customerLocality}) • {b.bookingModel} • {b.deliveryMode}</Text>
-                <Text style={styles.meta}>{b.date} • {b.time} • Pay: {b.paymentStatus}</Text>
-              </View>
-            ))}
+            {/* Recent Bookings & Requests */}
+            <View style={[styles.rowBetween, { marginTop: 6, marginBottom: 10 }]}>
+              <Text style={[styles.sectionTitle, { marginTop: 0, marginBottom: 0 }]}>Recent Bookings</Text>
+              <TouchableOpacity style={styles.inlineRow} onPress={() => setActiveTab('bookings')}>
+                <Text style={styles.link}>See all</Text>
+                <ChevronRight size={14} color={COLORS.brandSecondary} />
+              </TouchableOpacity>
+            </View>
+            {myBookings.slice(0, 3).map((b) => {
+              const st = getBookingStatusMeta(b.bookingStatus);
+              const pay = getPaymentMeta(b.paymentStatus);
+              const isOnline = b.deliveryMode === 'Online';
+              return (
+                <TouchableOpacity
+                  key={b.id}
+                  activeOpacity={0.85}
+                  onPress={() => setDetailBk(b)}
+                  style={[styles.reqCard, { borderLeftColor: st.accent }]}
+                >
+                  <View style={styles.reqTopRow}>
+                    <View style={styles.reqCustomerRow}>
+                      <View style={styles.reqAvatar}>
+                        <Text style={styles.reqAvatarText}>{getInitials(b.customerName)}</Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.reqCustomerName} numberOfLines={1}>{b.customerName}</Text>
+                        <Text style={styles.reqLocality} numberOfLines={1}>
+                          {b.customerLocality} • {b.bookingModel === 'Quotation Request' ? 'Quote' : 'Appointment'}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={[styles.statusPill, { backgroundColor: st.bg }]}>
+                      <View style={[styles.statusDot, { backgroundColor: st.dot }]} />
+                      <Text style={[styles.statusPillText, { color: st.text }]}>{st.label}</Text>
+                    </View>
+                  </View>
+
+                  <Text style={styles.reqServiceTitle} numberOfLines={2}>{b.serviceName}</Text>
+
+                  <View style={styles.reqMetaRow}>
+                    <View style={styles.reqMetaItem}>
+                      <Calendar size={12} color={COLORS.textSecondary} />
+                      <Text style={styles.reqMetaText}>
+                        {b.date}{b.time && b.time !== 'TBD' ? ` • ${b.time}` : ' • Time TBD'}
+                      </Text>
+                    </View>
+                    <View style={styles.reqMetaItem}>
+                      {isOnline ? (
+                        <Video size={12} color={COLORS.textSecondary} />
+                      ) : (
+                        <MapPin size={12} color={COLORS.textSecondary} />
+                      )}
+                      <Text style={styles.reqMetaText}>{formatDeliveryMode(b.deliveryMode)}</Text>
+                    </View>
+                  </View>
+
+                  {b.instructions ? (
+                    <View style={styles.customerNoteBox}>
+                      <Text style={styles.customerNoteLabel}>Customer Note</Text>
+                      <Text style={styles.customerNoteText} numberOfLines={2}>{b.instructions}</Text>
+                    </View>
+                  ) : null}
+
+                  <View style={styles.reqFooter}>
+                    <View style={styles.inlineRow}>
+                      <Text style={styles.reqIdMuted}>#{b.bookingId}</Text>
+                      <View style={[styles.payChip, { backgroundColor: pay.bg }]}>
+                        <Text style={[styles.payChipText, { color: pay.text }]}>{pay.label}</Text>
+                      </View>
+                    </View>
+                    <View style={styles.inlineRow}>
+                      <Text style={styles.reqDetailsLink}>Details</Text>
+                      <ChevronRight size={13} color={COLORS.brandSecondary} />
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
           </>
         )}
 
@@ -574,17 +866,53 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
               ))}
             </ScrollView>
 
-            {myBookings.map((b) => (
-              <View key={b.id} style={styles.card}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.mono}>{b.bookingId}</Text>
-                  <Text style={styles.badge}>{b.bookingStatus}</Text>
+            {myBookings.map((b) => {
+              const st = getBookingStatusMeta(b.bookingStatus);
+              const pay = getPaymentMeta(b.paymentStatus);
+              return (
+              <View key={b.id} style={[styles.reqCard, { borderLeftColor: st.accent }]}>
+                <View style={styles.reqTopRow}>
+                  <View style={styles.reqCustomerRow}>
+                    <View style={styles.reqAvatar}>
+                      <Text style={styles.reqAvatarText}>{getInitials(b.customerName)}</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.reqCustomerName} numberOfLines={1}>{b.customerName}</Text>
+                      <Text style={styles.reqLocality} numberOfLines={1}>{b.customerLocality} • #{b.bookingId}</Text>
+                    </View>
+                  </View>
+                  <View style={[styles.statusPill, { backgroundColor: st.bg }]}>
+                    <View style={[styles.statusDot, { backgroundColor: st.dot }]} />
+                    <Text style={[styles.statusPillText, { color: st.text }]}>{st.label}</Text>
+                  </View>
                 </View>
-                <Text style={[styles.cardTitle, { marginTop: 4 }]}>{b.serviceName}</Text>
-                <Text style={styles.meta}>Customer: {b.customerName} ({b.customerLocality})</Text>
-                <Text style={styles.meta}>{b.bookingModel} • {b.deliveryMode} • {b.date} {b.time}</Text>
-                <Text style={styles.meta}>Pay: {b.paymentStatus} • Gross ₹{b.totalAmount} (Your Net ₹{b.expertNet})</Text>
-                {b.instructions ? <Text style={[styles.meta, { fontStyle: 'italic' }]}>"{b.instructions}"</Text> : null}
+                <Text style={styles.reqServiceTitle}>{b.serviceName}</Text>
+                <View style={styles.reqMetaRow}>
+                  <View style={styles.reqMetaItem}>
+                    <Calendar size={12} color={COLORS.textSecondary} />
+                    <Text style={styles.reqMetaText}>{b.date} • {b.time}</Text>
+                  </View>
+                  <View style={styles.reqMetaItem}>
+                    {b.deliveryMode === 'Online' ? (
+                      <Video size={12} color={COLORS.textSecondary} />
+                    ) : (
+                      <MapPin size={12} color={COLORS.textSecondary} />
+                    )}
+                    <Text style={styles.reqMetaText}>{formatDeliveryMode(b.deliveryMode)}</Text>
+                  </View>
+                </View>
+                <View style={[styles.inlineRow, { marginTop: 8, justifyContent: 'space-between' }]}>
+                  <View style={[styles.payChip, { backgroundColor: pay.bg }]}>
+                    <Text style={[styles.payChipText, { color: pay.text }]}>{pay.label}</Text>
+                  </View>
+                  <Text style={styles.meta}>Total ₹{b.totalAmount} • Net ₹{b.expertNet}</Text>
+                </View>
+                {b.instructions ? (
+                  <View style={styles.customerNoteBox}>
+                    <Text style={styles.customerNoteLabel}>Customer Note</Text>
+                    <Text style={styles.customerNoteText}>{b.instructions}</Text>
+                  </View>
+                ) : null}
 
                 {/* Quotation Actions */}
                 {b.bookingModel === 'Quotation Request' && b.quotationStatus === 'New Request' && (
@@ -601,18 +929,16 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
 
                 {/* Pending Acceptance Actions */}
                 {b.bookingStatus === 'Awaiting Provider Response' && (
-                  <View style={styles.btnRow}>
+                  <View style={{ marginTop: 12, gap: 8 }}>
+                    <SlideToAccept
+                      label="Slide to accept"
+                      onAccept={() => handleBookingUpdate(b.id, { bookingStatus: 'Confirmed', reason: 'Accepted by expert' })}
+                    />
                     <TouchableOpacity
-                      style={[styles.outlineBtn, { borderColor: COLORS.redText }]}
+                      style={[styles.modalOutlineBtn, { borderColor: COLORS.redText, paddingVertical: 9 }]}
                       onPress={() => { setRejectTarget(b); setRejectReason(''); }}
                     >
-                      <Text style={[styles.outlineBtnText, { color: COLORS.redText }]}>Reject</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.solidBtn}
-                      onPress={() => handleBookingUpdate(b.id, { bookingStatus: 'Confirmed', reason: 'Accepted by expert' })}
-                    >
-                      <Text style={styles.solidBtnText}>Accept & Confirm</Text>
+                      <Text style={[styles.outlineBtnText, { color: COLORS.redText }]}>Reject Request</Text>
                     </TouchableOpacity>
                   </View>
                 )}
@@ -643,17 +969,34 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
                   </TouchableOpacity>
                 )}
               </View>
-            ))}
+              );
+            })}
           </>
         )}
 
         {/* TAB 4: EARNINGS */}
-        {!subScreen && activeTab === 'earnings' && me && (
+        {!subScreen && activeTab === 'earnings' && me && (() => {
+          const walletBal = Number(me.walletBalance ?? me.pendingPayout) || 0;
+          const totalEarned = Number(me.totalEarnings) || 0;
+          const totalWithdrawn = Number(me.withdrawnTotal) || Math.max(0, totalEarned - walletBal);
+          return (
           <>
             <View style={styles.hero}>
-              <Text style={styles.heroSub}>NET EXPERT EARNINGS (BACKEND CALCULATED)</Text>
-              <Text style={styles.heroTitle}>₹{(animatedEarnings || me.totalEarnings || 0).toLocaleString('en-IN')}</Text>
-              <Text style={styles.heroSub}>Pending Payout: ₹{(me.pendingPayout || 0).toLocaleString('en-IN')} • {me.bankAccountMasked}</Text>
+              <Text style={styles.heroSub}>AVAILABLE WALLET BALANCE (WITHDRAW ANYTIME)</Text>
+              <Text style={styles.heroTitle}>₹{walletBal.toLocaleString('en-IN')}</Text>
+              <Text style={styles.heroSub}>
+                Total Earned: ₹{(animatedEarnings || totalEarned).toLocaleString('en-IN')} • Withdrawn: ₹{totalWithdrawn.toLocaleString('en-IN')}
+              </Text>
+              <TouchableOpacity
+                style={[styles.withdrawHeroBtn, walletBal <= 0 && { opacity: 0.55 }]}
+                onPress={openWithdrawModal}
+                disabled={walletBal <= 0}
+              >
+                <Wallet size={16} color={COLORS.brandDark} />
+                <Text style={styles.withdrawHeroBtnText}>
+                  {walletBal > 0 ? 'Withdraw Money Now' : 'No Balance to Withdraw'}
+                </Text>
+              </TouchableOpacity>
             </View>
 
             <View style={[styles.rowGap, { marginBottom: 12 }]}>
@@ -698,9 +1041,10 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
                 </View>
 
                 <View style={styles.card}>
-                  <Text style={styles.cardTitle}>Transparent Commission & Payout Split</Text>
-                  <Text style={styles.meta}>• Customer payments, platform commission, and net expert earnings are maintained separately in the backend.</Text>
-                  <Text style={styles.meta}>• Payout Account: {me.bankAccountMasked} (Private — never exposed to customers)</Text>
+                  <Text style={styles.cardTitle}>Automatic Commission & Wallet Split</Text>
+                  <Text style={styles.meta}>• When a customer pays, the category commission % is transferred directly to Admin and the remaining net amount is credited to your wallet immediately.</Text>
+                  <Text style={styles.meta}>• Withdraw any amount from your wallet to your Bank Account or UPI anytime.</Text>
+                  <Text style={styles.meta}>• Default Account: {me.bankAccountMasked}</Text>
                 </View>
               </>
             )}
@@ -713,23 +1057,35 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
                     <Text style={styles.badge}>{b.paymentStatus}</Text>
                   </View>
                   <Text style={[styles.cardTitle, { marginTop: 4 }]}>{b.serviceName}</Text>
-                  <Text style={styles.meta}>Gross ₹{b.totalAmount} − Commission ₹{b.commissionAmount} = Net ₹{b.expertNet}</Text>
+                  <Text style={styles.meta}>
+                    Customer Paid ₹{(b.totalAmount || 0).toLocaleString('en-IN')} → Admin ({b.commissionPct || 14}%: ₹{(b.commissionAmount || 0).toLocaleString('en-IN')}) • Your Wallet: ₹{(b.expertNet || 0).toLocaleString('en-IN')}
+                  </Text>
                 </View>
               ))}
 
-            {earnTab === 'Payouts' &&
-              myPayouts.map((p) => (
-                <View key={p.id} style={styles.card}>
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.mono}>{p.payoutId}</Text>
-                    <Text style={styles.badge}>{p.status}</Text>
+            {earnTab === 'Payouts' && (
+              <>
+                {walletBal > 0 && (
+                  <TouchableOpacity style={[styles.modalPrimaryBtn, { marginBottom: 12 }]} onPress={openWithdrawModal}>
+                    <Text style={styles.modalPrimaryBtnText}>+ Withdraw Available Balance (₹{walletBal.toLocaleString('en-IN')})</Text>
+                  </TouchableOpacity>
+                )}
+                {myPayouts.map((p) => (
+                  <View key={p.id} style={styles.card}>
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.mono}>{p.payoutId}</Text>
+                      <Text style={styles.badge}>{p.status}</Text>
+                    </View>
+                    <Text style={[styles.cardTitle, { marginTop: 4 }]}>Withdrawn / Payable: ₹{(p.netPayable ?? p.payableAmount ?? 0).toLocaleString('en-IN')}</Text>
+                    <Text style={styles.meta}>{p.period}</Text>
+                    {p.accountDetails ? <Text style={styles.meta}>To: {p.accountDetails}</Text> : null}
                   </View>
-                  <Text style={[styles.cardTitle, { marginTop: 4 }]}>Net Payable: ₹{p.netPayable.toLocaleString('en-IN')}</Text>
-                  <Text style={styles.meta}>{p.period} • Gross ₹{p.gross} − Comm ₹{p.commission}</Text>
-                </View>
-              ))}
+                ))}
+              </>
+            )}
           </>
-        )}
+          );
+        })()}
 
         {/* SUBSCREEN: ABOUT RPM & CONTACT US */}
         {subScreen === 'about' && (
@@ -743,21 +1099,42 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>Who We Are</Text>
               <Text style={[styles.meta, { lineHeight: 19 }]}>{aboutInfo.description}</Text>
-              <View style={{ marginTop: 10, gap: 5 }}>
+              <View style={{ marginTop: 10, gap: 6 }}>
                 {(aboutInfo.highlights || []).map((h) => (
-                  <Text key={h} style={{ fontSize: 12, fontWeight: '700', color: COLORS.brandSecondary }}>✓ {h}</Text>
+                  <View key={h} style={styles.inlineRow}>
+                    <CheckCircle2 size={14} color={COLORS.brandSecondary} />
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.brandSecondary, flex: 1 }}>{h}</Text>
+                  </View>
                 ))}
               </View>
             </View>
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>Contact Details</Text>
               <Text style={styles.cardTitle}>{aboutInfo.companyName}</Text>
-              <Text style={[styles.meta, { marginTop: 6 }]}>📍 {aboutInfo.address}</Text>
-              <Text style={[styles.meta, { marginTop: 5 }]}>📞 Helpline: {aboutInfo.helpline}</Text>
-              <Text style={[styles.meta, { marginTop: 5 }]}>📱 Support Desk: {aboutInfo.supportPhone}</Text>
-              <Text style={[styles.meta, { marginTop: 5 }]}>✉️ Email: {aboutInfo.email}</Text>
-              <Text style={[styles.meta, { marginTop: 5 }]}>🌐 Website: {aboutInfo.website}</Text>
-              <Text style={[styles.meta, { marginTop: 5 }]}>🕒 Support Hours: {aboutInfo.supportHours}</Text>
+              <View style={[styles.inlineRow, { marginTop: 6 }]}>
+                <MapPin size={14} color={COLORS.brandSecondary} />
+                <Text style={[styles.meta, { marginTop: 0, flex: 1 }]}>{aboutInfo.address}</Text>
+              </View>
+              <View style={[styles.inlineRow, { marginTop: 5 }]}>
+                <Phone size={14} color={COLORS.brandSecondary} />
+                <Text style={[styles.meta, { marginTop: 0, flex: 1 }]}>Helpline: {aboutInfo.helpline}</Text>
+              </View>
+              <View style={[styles.inlineRow, { marginTop: 5 }]}>
+                <Smartphone size={14} color={COLORS.brandSecondary} />
+                <Text style={[styles.meta, { marginTop: 0, flex: 1 }]}>Support Desk: {aboutInfo.supportPhone}</Text>
+              </View>
+              <View style={[styles.inlineRow, { marginTop: 5 }]}>
+                <Mail size={14} color={COLORS.brandSecondary} />
+                <Text style={[styles.meta, { marginTop: 0, flex: 1 }]}>Email: {aboutInfo.email}</Text>
+              </View>
+              <View style={[styles.inlineRow, { marginTop: 5 }]}>
+                <Globe size={14} color={COLORS.brandSecondary} />
+                <Text style={[styles.meta, { marginTop: 0, flex: 1 }]}>Website: {aboutInfo.website}</Text>
+              </View>
+              <View style={[styles.inlineRow, { marginTop: 5 }]}>
+                <Clock size={14} color={COLORS.brandSecondary} />
+                <Text style={[styles.meta, { marginTop: 0, flex: 1 }]}>Support Hours: {aboutInfo.supportHours}</Text>
+              </View>
             </View>
             <View style={[styles.card, { alignItems: 'center' }]}>
               <Text style={styles.meta}>RPM Expertise App • v1.0.0</Text>
@@ -798,37 +1175,139 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
         </Animated.View>
       </ScrollView>
 
-      {/* FIVE BOTTOM TABS: Home | Services | Bookings | Earnings | Profile */}
-      <View style={styles.bottomBar}>
-        {(
-          [
-            { key: 'home', label: 'Home', icon: '🏠' },
-            { key: 'services', label: 'Services', icon: '🛠️' },
-            { key: 'bookings', label: 'Bookings', icon: '📅' },
-            { key: 'earnings', label: 'Earnings', icon: '💰' },
-            { key: 'profile', label: 'Profile', icon: '👤' },
-          ] as { key: BottomTab; label: string; icon: string }[]
-        ).map((tab) => {
-          const active = activeTab === tab.key && !subScreen;
-          return (
-            <TouchableOpacity
-              key={tab.key}
-              style={styles.bottomItem}
-              onPress={() => {
-                setSubScreen(null);
-                setActiveTab(tab.key);
-              }}
-            >
-              <View style={[styles.bottomDot, active && styles.bottomDotActive]} />
-              <Text style={{ fontSize: active ? 17 : 15 }}>{tab.icon}</Text>
-              <Text style={[styles.bottomLabel, active && styles.bottomLabelActive]}>{tab.label}</Text>
-            </TouchableOpacity>
-          );
-        })}
+      {/* FIVE BOTTOM TABS: Clean White Bar with Electric Lime Active Circle */}
+      <View style={styles.bottomBarWrap}>
+        <View style={styles.bottomBar}>
+          {(
+            [
+              { key: 'home', label: 'Home', Icon: Home },
+              { key: 'services', label: 'Services', Icon: Wrench },
+              { key: 'bookings', label: 'Bookings', Icon: Calendar },
+              { key: 'earnings', label: 'Earnings', Icon: Wallet },
+              { key: 'profile', label: 'Profile', Icon: User },
+            ] as { key: BottomTab; label: string; Icon: React.ComponentType<{ size?: number; color?: string; fill?: string; strokeWidth?: number }> }[]
+          ).map(({ key, label, Icon }) => {
+            const active = activeTab === key && !subScreen;
+            return (
+              <TouchableOpacity
+                key={key}
+                style={styles.bottomItem}
+                accessibilityLabel={label}
+                onPress={() => {
+                  setSubScreen(null);
+                  setActiveTab(key);
+                }}
+              >
+                <View style={[styles.bottomActiveCircle, active && styles.bottomActiveCircleOn]}>
+                  <Icon
+                    size={21}
+                    color={active ? '#111815' : '#6B7280'}
+                    strokeWidth={active ? 2.2 : 1.8}
+                  />
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </View>
 
+      {/* Withdraw Funds Modal */}
+      <Modal visible={withdrawOpen} animationType="slide" transparent onRequestClose={() => setWithdrawOpen(false)}>
+        <View style={styles.modalBg}>
+          <View style={[styles.modalCard, { paddingBottom: Platform.OS === 'ios' ? 30 : 24 }]}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.modalHeaderRow}>
+              <Text style={styles.modalTitle}>Withdraw Funds</Text>
+              <TouchableOpacity onPress={() => setWithdrawOpen(false)} style={styles.modalCloseIconBtn}>
+                <X size={18} color={COLORS.brandDark} />
+              </TouchableOpacity>
+            </View>
+            {(() => {
+              const avail = Number(me?.walletBalance ?? me?.pendingPayout) || 0;
+              return (
+                <>
+                  <View style={styles.detailInfoBox}>
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.detailInfoLabel}>Available to Withdraw</Text>
+                      <Text style={{ fontSize: 16, fontWeight: '900', color: COLORS.brandDark }}>
+                        ₹{avail.toLocaleString('en-IN')}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Text style={styles.label}>Withdrawal Amount (₹)</Text>
+                  <TextInput
+                    style={styles.input}
+                    keyboardType="numeric"
+                    value={withdrawAmt}
+                    onChangeText={(t) => setWithdrawAmt(t.replace(/[^0-9]/g, ''))}
+                    placeholder="Enter amount to withdraw"
+                  />
+                  <View style={[styles.wrap, { marginTop: 8 }]}>
+                    {[
+                      { label: '25%', val: Math.max(1, Math.round(avail * 0.25)) },
+                      { label: '50%', val: Math.max(1, Math.round(avail * 0.5)) },
+                      { label: 'Max (100%)', val: avail },
+                    ].map((opt) => (
+                      <TouchableOpacity
+                        key={opt.label}
+                        style={[styles.chip, Number(withdrawAmt) === opt.val && styles.chipActive]}
+                        onPress={() => setWithdrawAmt(String(opt.val))}
+                      >
+                        <Text style={[styles.chipText, Number(withdrawAmt) === opt.val && styles.chipTextActive]}>
+                          {opt.label} • ₹{opt.val.toLocaleString('en-IN')}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  <Text style={styles.label}>Transfer Method</Text>
+                  <View style={styles.wrap}>
+                    {(['Bank Transfer', 'UPI'] as const).map((m) => (
+                      <TouchableOpacity
+                        key={m}
+                        style={[styles.chip, withdrawMethod === m && styles.chipActive]}
+                        onPress={() => {
+                          setWithdrawMethod(m);
+                          setWithdrawDest(
+                            m === 'UPI'
+                              ? `${(me?.email || 'expert').split('@')[0]}@okhdfcbank`
+                              : (me?.bankAccountMasked || 'HDFC •••• 7812')
+                          );
+                        }}
+                      >
+                        <Text style={[styles.chipText, withdrawMethod === m && styles.chipTextActive]}>{m}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+
+                  <Text style={styles.label}>{withdrawMethod === 'UPI' ? 'UPI ID' : 'Bank Account'}</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={withdrawDest}
+                    onChangeText={setWithdrawDest}
+                    placeholder={withdrawMethod === 'UPI' ? 'e.g., name@okhdfcbank' : 'Bank account details'}
+                  />
+
+                  <View style={styles.modalActionsCol}>
+                    <TouchableOpacity style={styles.modalPrimaryBtn} onPress={handleWithdraw} disabled={withdrawing}>
+                      <Text style={styles.modalPrimaryBtnText}>
+                        {withdrawing ? 'Processing Transfer...' : `Withdraw ₹${(Number(withdrawAmt) || 0).toLocaleString('en-IN')} Now`}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.modalSecondaryBtn} onPress={() => setWithdrawOpen(false)}>
+                      <Text style={styles.modalSecondaryBtnText}>Cancel</Text>
+                    </TouchableOpacity>
+                  </View>
+                </>
+              );
+            })()}
+          </View>
+        </View>
+      </Modal>
+
       {/* Add Service Modal */}
-      <Modal visible={addServiceOpen} animationType="slide" transparent>
+      <Modal visible={addServiceOpen} animationType="slide" transparent onRequestClose={() => setAddServiceOpen(false)}>
         <View style={styles.modalBg}>
           <View style={styles.modalCard}>
             <ScrollView keyboardShouldPersistTaps="handled">
@@ -888,7 +1367,7 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
       </Modal>
 
       {/* Reject Booking Modal */}
-      <Modal visible={!!rejectTarget} animationType="slide" transparent>
+      <Modal visible={!!rejectTarget} animationType="slide" transparent onRequestClose={() => setRejectTarget(null)}>
         <View style={styles.modalBg}>
           <View style={styles.modalCard}>
             <Text style={styles.cardTitle}>Reject Booking {rejectTarget?.bookingId}</Text>
@@ -913,7 +1392,7 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
       </Modal>
 
       {/* Submit Quotation Modal */}
-      <Modal visible={!!quoteTarget} animationType="slide" transparent>
+      <Modal visible={!!quoteTarget} animationType="slide" transparent onRequestClose={() => setQuoteTarget(null)}>
         <View style={styles.modalBg}>
           <View style={styles.modalCard}>
             <Text style={styles.cardTitle}>Submit Quotation for {quoteTarget?.bookingId}</Text>
@@ -950,17 +1429,154 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
       </Modal>
 
       {/* Booking Details Modal */}
-      <Modal visible={!!detailBk} animationType="slide" transparent>
+      <Modal visible={!!detailBk} animationType="slide" transparent onRequestClose={() => setDetailBk(null)}>
         <View style={styles.modalBg}>
-          <View style={styles.modalCard}>
-            <Text style={styles.mono}>{detailBk?.bookingId}</Text>
-            <Text style={[styles.cardTitle, { marginTop: 4 }]}>{detailBk?.serviceName}</Text>
-            <Text style={styles.meta}>Customer: {detailBk?.customerName} ({detailBk?.customerLocality})</Text>
-            <Text style={styles.meta}>Location/Link: {detailBk?.locationOrMeeting}</Text>
-            <Text style={styles.meta}>Instructions: {detailBk?.instructions}</Text>
-            <TouchableOpacity style={[styles.solidBtn, { marginTop: 14 }]} onPress={() => setDetailBk(null)}>
-              <Text style={styles.solidBtnText}>Close</Text>
-            </TouchableOpacity>
+          <View style={[styles.modalCard, { paddingBottom: Platform.OS === 'ios' ? 30 : 24 }]}>
+            {detailBk && (() => {
+              const st = getBookingStatusMeta(detailBk.bookingStatus);
+              const pay = getPaymentMeta(detailBk.paymentStatus);
+              const isOnline = detailBk.deliveryMode === 'Online';
+              const isNewQuote = detailBk.bookingModel === 'Quotation Request' && detailBk.quotationStatus === 'New Request';
+              const isPendingReply = detailBk.bookingStatus === 'Awaiting Provider Response';
+              const isConfirmed = detailBk.bookingStatus === 'Confirmed';
+              const isInProgress = detailBk.bookingStatus === 'In Progress';
+              return (
+                <ScrollView showsVerticalScrollIndicator={false}>
+                  <View style={styles.sheetHandle} />
+
+                  <View style={styles.modalHeaderRow}>
+                    <View style={styles.inlineRow}>
+                      <View style={[styles.statusPill, { backgroundColor: st.bg }]}>
+                        <View style={[styles.statusDot, { backgroundColor: st.dot }]} />
+                        <Text style={[styles.statusPillText, { color: st.text }]}>{st.label}</Text>
+                      </View>
+                      <Text style={styles.reqIdMuted}>#{detailBk.bookingId}</Text>
+                    </View>
+                    <TouchableOpacity onPress={() => setDetailBk(null)} style={styles.modalCloseIconBtn} accessibilityLabel="Close">
+                      <X size={18} color={COLORS.brandDark} />
+                    </TouchableOpacity>
+                  </View>
+
+                  <Text style={styles.modalTitle}>{detailBk.serviceName}</Text>
+
+                  <View style={styles.modalCustomerStrip}>
+                    <View style={styles.reqAvatar}>
+                      <Text style={styles.reqAvatarText}>{getInitials(detailBk.customerName)}</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.reqCustomerName}>{detailBk.customerName}</Text>
+                      <Text style={styles.reqLocality}>
+                        {detailBk.customerLocality} • {detailBk.bookingModel}
+                      </Text>
+                    </View>
+                    <View style={[styles.payChip, { backgroundColor: pay.bg }]}>
+                      <Text style={[styles.payChipText, { color: pay.text }]}>{pay.label}</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.detailInfoBox}>
+                    <View style={styles.detailInfoRow}>
+                      <Calendar size={14} color={COLORS.brandSecondary} />
+                      <Text style={styles.detailInfoLabel}>Schedule:</Text>
+                      <Text style={styles.detailInfoVal}>
+                        {detailBk.date}{detailBk.time && detailBk.time !== 'TBD' ? ` • ${detailBk.time}` : ' • Time TBD'}
+                      </Text>
+                    </View>
+                    <View style={styles.detailInfoRow}>
+                      {isOnline ? (
+                        <Video size={14} color={COLORS.brandSecondary} />
+                      ) : (
+                        <MapPin size={14} color={COLORS.brandSecondary} />
+                      )}
+                      <Text style={styles.detailInfoLabel}>{formatDeliveryMode(detailBk.deliveryMode)}:</Text>
+                      <Text style={styles.detailInfoVal} numberOfLines={2}>{detailBk.locationOrMeeting}</Text>
+                    </View>
+                    <View style={styles.detailInfoRow}>
+                      <Wallet size={14} color={COLORS.brandSecondary} />
+                      <Text style={styles.detailInfoLabel}>Amount:</Text>
+                      <Text style={styles.detailInfoVal}>
+                        Total ₹{(detailBk.totalAmount || 0).toLocaleString('en-IN')} • Your Net ₹{(detailBk.expertNet || 0).toLocaleString('en-IN')}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={[styles.customerNoteBox, { marginTop: 12 }]}>
+                    <Text style={styles.customerNoteLabel}>Customer Comments & Requirements</Text>
+                    <Text style={styles.customerNoteText}>
+                      {detailBk.instructions ? detailBk.instructions : 'No additional comments provided by the customer.'}
+                    </Text>
+                  </View>
+
+                  {/* Contextual Booking Actions */}
+                  <View style={styles.modalActionsCol}>
+                    {isNewQuote && (
+                      <TouchableOpacity
+                        style={styles.modalPrimaryBtn}
+                        onPress={() => {
+                          const target = detailBk;
+                          setDetailBk(null);
+                          setQuoteTarget(target);
+                          setQuoteAmt(String(target.totalAmount || 3400));
+                        }}
+                      >
+                        <Text style={styles.modalPrimaryBtnText}>Submit Quotation</Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {isPendingReply && (
+                      <View style={{ gap: 10 }}>
+                        <SlideToAccept
+                          label="Slide to accept"
+                          onAccept={() => {
+                            handleBookingUpdate(detailBk.id, { bookingStatus: 'Confirmed', reason: 'Accepted by expert' });
+                            setDetailBk(null);
+                          }}
+                        />
+                        <TouchableOpacity
+                          style={[styles.modalOutlineBtn, { borderColor: COLORS.redText, flex: 0 }]}
+                          onPress={() => {
+                            const target = detailBk;
+                            setDetailBk(null);
+                            setRejectTarget(target);
+                            setRejectReason('');
+                          }}
+                        >
+                          <Text style={[styles.modalOutlineBtnText, { color: COLORS.redText }]}>Reject Request</Text>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+
+                    {isConfirmed && (
+                      <TouchableOpacity
+                        style={styles.modalPrimaryBtn}
+                        onPress={() => {
+                          handleBookingUpdate(detailBk.id, { bookingStatus: 'In Progress', reason: 'Session started by expert' });
+                          setDetailBk(null);
+                        }}
+                      >
+                        <Text style={styles.modalPrimaryBtnText}>Start Session</Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {isInProgress && (
+                      <TouchableOpacity
+                        style={styles.modalPrimaryBtn}
+                        onPress={() => {
+                          handleBookingUpdate(detailBk.id, { bookingStatus: 'Completed', reason: 'Session completed by expert' });
+                          setDetailBk(null);
+                        }}
+                      >
+                        <Text style={styles.modalPrimaryBtnText}>Mark Completed</Text>
+                      </TouchableOpacity>
+                    )}
+
+                    <TouchableOpacity style={styles.modalSecondaryBtn} onPress={() => setDetailBk(null)}>
+                      <Text style={styles.modalSecondaryBtnText}>Close</Text>
+                    </TouchableOpacity>
+                  </View>
+                </ScrollView>
+              );
+            })()}
           </View>
         </View>
       </Modal>
@@ -969,51 +1585,160 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.surfaceBg },
+  root: { flex: 1, backgroundColor: '#F6FAF2' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: COLORS.white,
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
     paddingHorizontal: 16,
     paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 28) + 8 : 12,
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-    ...SHADOW.card,
+    borderBottomColor: 'rgba(227, 242, 193, 0.7)',
   },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  headerAvatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: COLORS.mintLight, borderWidth: 1.5, borderColor: COLORS.mintBorder, alignItems: 'center', justifyContent: 'center' },
+  headerAvatarText: { fontSize: 13, fontWeight: '800', color: COLORS.brandDark },
+  headerBackPill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: '#F4F5F3' },
+  headerCircleBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#F4F5F3', alignItems: 'center', justifyContent: 'center', position: 'relative' },
+  notifDot: { position: 'absolute', top: 8, right: 9, width: 7, height: 7, borderRadius: 4, backgroundColor: '#EF4444', borderWidth: 1.5, borderColor: '#FFFFFF' },
   brandBadge: { width: 36, height: 36, borderRadius: 12, backgroundColor: COLORS.brandDark, alignItems: 'center', justifyContent: 'center' },
   brandBadgeText: { color: COLORS.brandPrimary, fontWeight: '900', fontSize: 13 },
-  headerTitle: { fontSize: 16, fontWeight: '800', color: COLORS.brandDark },
-  headerSub: { fontSize: 11, color: COLORS.brandSecondary, fontWeight: '600' },
-  backText: { fontSize: 14, fontWeight: '700', color: COLORS.brandDark },
-  iconPill: { backgroundColor: COLORS.mintLight, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 99, borderWidth: 1, borderColor: COLORS.mintBorder },
+  headerTitle: { fontSize: 15, fontWeight: '800', color: COLORS.textPrimary },
+  headerSub: { fontSize: 11, color: COLORS.textSecondary, fontWeight: '600' },
+  backText: { fontSize: 13, fontWeight: '700', color: COLORS.brandDark },
+  iconPill: { backgroundColor: '#F4F5F3', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 99 },
   iconPillText: { fontSize: 11, fontWeight: '800', color: COLORS.brandDark },
   errorBanner: { backgroundColor: COLORS.redBg, paddingHorizontal: 14, paddingVertical: 8 },
   errorText: { fontSize: 11, color: COLORS.redText, fontWeight: '600' },
   scroll: { flex: 1 },
-  scrollContent: { padding: 16, paddingBottom: 32 },
-  warnBox: { backgroundColor: COLORS.amberBg, borderRadius: 18, padding: 14, marginBottom: 14 },
+  scrollContent: { padding: 16, paddingBottom: 10 },
+  warnBox: { backgroundColor: COLORS.amberBg, borderRadius: 16, padding: 14, marginBottom: 14 },
   warnTitle: { fontSize: 13, fontWeight: '800', color: COLORS.amberText },
   warnText: { fontSize: 12, color: COLORS.amberText, marginTop: 2 },
-  hero: { backgroundColor: COLORS.brandDark, borderRadius: 24, padding: 20, marginBottom: 16, borderWidth: 1, borderColor: 'rgba(0,201,154,0.28)', ...SHADOW.floating },
-  heroArt: { width: '100%', height: 142, borderRadius: 16, marginTop: 12, backgroundColor: '#12312B' },
+  editorialHero: { backgroundColor: 'rgba(255, 255, 255, 0.9)', borderRadius: 22, overflow: 'hidden', marginBottom: 14, borderWidth: 1, borderColor: 'rgba(227, 242, 193, 0.85)', ...SHADOW.card },
+  hero: { backgroundColor: COLORS.brandDark, borderRadius: 22, padding: 20, marginBottom: 14, ...SHADOW.card },
+  heroArt: { width: '100%', height: 148, backgroundColor: '#F3F4F6' },
+  heroBody: { padding: 14 },
+  heroTitleLight: { fontSize: 18, fontWeight: '800', color: COLORS.textPrimary },
+  heroMetaLight: { fontSize: 12, fontWeight: '500', color: COLORS.textSecondary, marginTop: 2 },
+  limePillBadge: { backgroundColor: COLORS.mintLight, borderWidth: 1, borderColor: COLORS.mintBorder, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  limePillBadgeText: { fontSize: 11, fontWeight: '800', color: COLORS.brandDark },
+  limeStatBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.mintLight, borderRadius: 16, paddingVertical: 12, paddingHorizontal: 8, marginTop: 12, borderWidth: 1, borderColor: COLORS.mintBorder },
+  limeStatCol: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  limeStatVal: { fontSize: 15, fontWeight: '800', color: COLORS.textPrimary },
+  limeStatLbl: { fontSize: 11, fontWeight: '500', color: COLORS.textSecondary, marginTop: 2 },
+  limeStatDivider: { width: 1, height: 28, backgroundColor: '#DCECC0' },
   aboutArt: { width: 112, height: 112, borderRadius: 22, marginTop: 14, alignSelf: 'center', borderWidth: 2, borderColor: COLORS.brandPrimary },
-  heroTitle: { color: COLORS.white, fontSize: 21, fontWeight: '800', marginTop: 4 },
-  heroSub: { color: COLORS.mintLight, fontSize: 11, fontWeight: '700', marginTop: 3 },
-  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 16 },
-  kpiBox: { width: '48%', backgroundColor: COLORS.white, borderRadius: 18, padding: 14, borderWidth: 1, borderColor: COLORS.border, ...SHADOW.card },
-  kpiVal: { fontSize: 20, fontWeight: '800', color: COLORS.brandDark },
-  kpiLbl: { fontSize: 11, color: COLORS.textSecondary, marginTop: 3 },
-  quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 16 },
+  heroTitle: { color: COLORS.white, fontSize: 22, fontWeight: '800', marginTop: 4 },
+  heroSub: { color: '#D1D5DB', fontSize: 11, fontWeight: '600', marginTop: 3 },
+  withdrawHeroBtn: {
+    marginTop: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: COLORS.brandPrimary,
+    borderRadius: 999,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+  },
+  withdrawHeroBtnText: { fontSize: 13, fontWeight: '800', color: COLORS.brandDark },
+  kpiGrid: { flexDirection: 'row', gap: 10, marginBottom: 14 },
+  kpiBox: { flex: 1, backgroundColor: COLORS.white, borderRadius: 18, padding: 14, borderWidth: 1, borderColor: COLORS.border, ...SHADOW.card },
+  kpiIconCircle: { width: 32, height: 32, borderRadius: 16, backgroundColor: COLORS.mintLight, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+  kpiVal: { fontSize: 19, fontWeight: '800', color: COLORS.textPrimary },
+  kpiLbl: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2 },
+  quickGrid: { flexDirection: 'row', gap: 8, marginBottom: 16 },
+  quickTile: { flex: 1, backgroundColor: COLORS.mintLight, borderRadius: 16, paddingVertical: 13, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.mintBorder, gap: 6 },
+  quickTileIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: COLORS.brandPrimary, alignItems: 'center', justifyContent: 'center' },
+  quickTileText: { fontSize: 11, fontWeight: '700', color: COLORS.brandDark, textAlign: 'center' },
   quickBtn: { width: '48%', backgroundColor: COLORS.mintLight, borderRadius: 16, padding: 13, borderWidth: 1, borderColor: COLORS.mintBorder, alignItems: 'center' },
   quickBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.brandDark },
-  sectionTitle: { fontSize: 16, fontWeight: '800', color: COLORS.brandDark, marginBottom: 10, marginTop: 6 },
+  sectionTitle: { fontSize: 16, fontWeight: '800', color: COLORS.textPrimary, marginBottom: 10, marginTop: 6 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  inlineRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowGap: { flexDirection: 'row', gap: 8 },
-  card: { backgroundColor: COLORS.white, borderRadius: 18, padding: 15, marginBottom: 12, borderWidth: 1, borderColor: COLORS.border, ...SHADOW.card },
+  card: { backgroundColor: 'rgba(255, 255, 255, 0.9)', borderRadius: 18, padding: 15, marginBottom: 12, borderWidth: 1, borderColor: 'rgba(236, 238, 235, 0.9)', ...SHADOW.card },
+  reqCard: {
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 11,
+    borderWidth: 1,
+    borderColor: '#E3ECE7',
+    borderLeftWidth: 3.5,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  reqTopRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
+  reqCustomerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  reqAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: COLORS.mintLight,
+    borderWidth: 1,
+    borderColor: COLORS.mintBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reqAvatarText: { fontSize: 12, fontWeight: '800', color: COLORS.brandDark },
+  reqCustomerName: { fontSize: 14, fontWeight: '700', color: COLORS.textPrimary },
+  reqLocality: { fontSize: 11, color: COLORS.textSecondary, marginTop: 1 },
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 99,
+  },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  statusPillText: { fontSize: 11, fontWeight: '700' },
+  reqServiceTitle: { fontSize: 13, fontWeight: '600', color: '#1E293B', marginTop: 10, lineHeight: 18 },
+  reqMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 8,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+  },
+  reqMetaItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  reqMetaText: { fontSize: 11.5, fontWeight: '500', color: '#475569' },
+  reqFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+    paddingTop: 9,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  reqIdMuted: { fontSize: 11, fontWeight: '600', color: COLORS.textMuted },
+  payChip: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 },
+  payChipText: { fontSize: 10, fontWeight: '700' },
+  reqDetailsLink: { fontSize: 11.5, fontWeight: '700', color: COLORS.brandSecondary },
+  customerNoteBox: {
+    marginTop: 8,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: '#F4FBF7',
+    borderWidth: 1,
+    borderColor: COLORS.mintBorder,
+  },
+  customerNoteLabel: { fontSize: 10, fontWeight: '800', color: COLORS.brandSecondary, textTransform: 'uppercase', marginBottom: 2 },
+  customerNoteText: { fontSize: 12, color: COLORS.textPrimary, lineHeight: 17 },
   cardTitle: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary },
   meta: { fontSize: 12, color: COLORS.textSecondary, marginTop: 3 },
   mono: { fontSize: 11, fontWeight: '800', color: COLORS.brandSecondary },
@@ -1022,24 +1747,59 @@ const styles = StyleSheet.create({
   label: { fontSize: 12, fontWeight: '700', color: COLORS.textPrimary, marginTop: 10, marginBottom: 4 },
   input: { backgroundColor: COLORS.surfaceBg, borderWidth: 1, borderColor: COLORS.border, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 11, fontSize: 13, color: COLORS.textPrimary },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  chip: { backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border, borderRadius: 99, paddingHorizontal: 12, paddingVertical: 7, marginRight: 4 },
-  chipActive: { backgroundColor: COLORS.brandPrimary, borderColor: COLORS.brandPrimary },
-  chipText: { fontSize: 11, fontWeight: '600', color: COLORS.textSecondary },
-  chipTextActive: { color: COLORS.brandDark, fontWeight: '800' },
+  chip: { backgroundColor: '#F4F5F3', borderWidth: 1, borderColor: COLORS.border, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, marginRight: 4 },
+  chipActive: { backgroundColor: COLORS.brandForest, borderColor: COLORS.brandForest },
+  chipText: { fontSize: 12, fontWeight: '600', color: COLORS.textSecondary },
+  chipTextActive: { color: COLORS.white, fontWeight: '700' },
   btnRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
-  outlineBtn: { flex: 1, borderWidth: 1.5, borderColor: COLORS.mintBorder, backgroundColor: COLORS.white, borderRadius: 14, paddingVertical: 11, alignItems: 'center' },
-  outlineBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.brandDark },
-  solidBtn: { flex: 1, backgroundColor: COLORS.brandPrimary, borderRadius: 14, paddingVertical: 12, alignItems: 'center', marginTop: 8, ...SHADOW.glow },
-  smallSolidBtn: { backgroundColor: COLORS.brandPrimary, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 8 },
-  solidBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.brandDark },
-  bottomBar: { flexDirection: 'row', backgroundColor: COLORS.white, borderTopWidth: 2, borderTopColor: COLORS.brandPrimary, borderLeftWidth: 1, borderRightWidth: 1, borderColor: COLORS.mintBorder, paddingTop: 10, paddingBottom: Platform.OS === 'ios' ? 18 : 12, paddingHorizontal: 6, ...SHADOW.floating },
-  bottomItem: { flex: 1, alignItems: 'center', gap: 4, borderRadius: 12, paddingVertical: 4 },
-  bottomDot: { width: 20, height: 4, borderRadius: 99, backgroundColor: 'transparent' },
-  bottomDotActive: { backgroundColor: COLORS.brandPrimary },
-  bottomLabel: { fontSize: 10, fontWeight: '700', color: COLORS.textMuted },
-  bottomLabelActive: { color: COLORS.brandDark, fontWeight: '800' },
+  outlineBtn: { flex: 1, borderWidth: 1.5, borderColor: COLORS.border, backgroundColor: COLORS.white, borderRadius: 999, paddingVertical: 11, alignItems: 'center' },
+  outlineBtnText: { fontSize: 12, fontWeight: '700', color: COLORS.brandDark },
+  solidBtn: { flex: 1, backgroundColor: COLORS.brandDark, borderRadius: 999, paddingVertical: 12, alignItems: 'center', marginTop: 8 },
+  smallSolidBtn: { backgroundColor: COLORS.brandDark, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  solidBtnText: { fontSize: 12, fontWeight: '800', color: COLORS.white },
+  bottomBarWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 6,
+    paddingBottom: Platform.OS === 'ios' ? 14 : 10,
+    backgroundColor: 'transparent',
+  },
+  bottomBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    borderRadius: 999,
+    height: 60,
+    paddingHorizontal: 8,
+    borderWidth: 1,
+    borderColor: '#ECEEEB',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  bottomItem: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 48 },
+  bottomActiveCircle: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
+  bottomActiveCircleOn: { backgroundColor: COLORS.brandPrimary },
   modalBg: { flex: 1, backgroundColor: 'rgba(11,31,27,0.55)', justifyContent: 'flex-end' },
-  modalCard: { backgroundColor: COLORS.mintBg, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderTopWidth: 4, borderLeftWidth: 1.5, borderRightWidth: 1.5, borderTopColor: COLORS.brandPrimary, borderLeftColor: COLORS.mintBorder, borderRightColor: COLORS.mintBorder, padding: 20, maxHeight: '88%', ...SHADOW.floating },
+  modalCard: { backgroundColor: COLORS.white, borderTopLeftRadius: 24, borderTopRightRadius: 24, borderTopWidth: 2, borderTopColor: COLORS.brandPrimary, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 24, maxHeight: '88%', ...SHADOW.floating },
+  sheetHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#CBD5E1', alignSelf: 'center', marginBottom: 12 },
+  modalHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  modalCloseIconBtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: COLORS.surfaceBg, borderWidth: 1, borderColor: COLORS.border, alignItems: 'center', justifyContent: 'center' },
+  modalTitle: { fontSize: 17, fontWeight: '800', color: COLORS.textPrimary, lineHeight: 22 },
+  modalCustomerStrip: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12, padding: 10, borderRadius: 12, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0' },
+  detailInfoBox: { marginTop: 12, padding: 12, borderRadius: 12, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', gap: 8 },
+  detailInfoRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  detailInfoLabel: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary },
+  detailInfoVal: { fontSize: 12, fontWeight: '600', color: COLORS.textPrimary, flex: 1 },
+  modalActionsCol: { marginTop: 16, gap: 10 },
+  modalActionRow: { flexDirection: 'row', gap: 10 },
+  modalPrimaryBtn: { backgroundColor: COLORS.brandDark, borderRadius: 999, paddingVertical: 13, alignItems: 'center', justifyContent: 'center' },
+  modalPrimaryBtnText: { fontSize: 13, fontWeight: '800', color: COLORS.white },
+  modalOutlineBtn: { flex: 1, borderWidth: 1.5, borderColor: COLORS.border, backgroundColor: COLORS.white, borderRadius: 999, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' },
+  modalOutlineBtnText: { fontSize: 13, fontWeight: '700', color: COLORS.brandDark },
+  modalSecondaryBtn: { backgroundColor: '#F4F5F3', borderWidth: 1, borderColor: COLORS.border, borderRadius: 999, paddingVertical: 12, alignItems: 'center', justifyContent: 'center' },
+  modalSecondaryBtnText: { fontSize: 13, fontWeight: '700', color: COLORS.textPrimary },
   chartRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', height: 132, marginTop: 14, paddingTop: 10 },
   chartCol: { flex: 1, alignItems: 'center', gap: 5 },
   chartTrack: { width: 22, height: 84, borderRadius: 99, backgroundColor: COLORS.mintLight, justifyContent: 'flex-end', overflow: 'hidden' },

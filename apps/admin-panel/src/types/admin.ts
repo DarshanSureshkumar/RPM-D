@@ -370,6 +370,15 @@ export interface Provider {
   email: string;
   phone: string;
   category: string;
+  selectedCategories?: Array<{
+    id: string;
+    name: string;
+    providerPrice?: number;
+    defaultPrice: number;
+    commissionPct?: number;
+    customerPrice?: number;
+  }>;
+  servicePrice?: number;
   expertiseArea: string;
   qualifications: string;
   educationalQualification?: {
@@ -407,6 +416,7 @@ export interface ServiceCategory {
   description: string;
   verificationRequirement: string;
   commissionPct: number;
+  defaultPrice: number;
   order: number;
   active: boolean;
 }

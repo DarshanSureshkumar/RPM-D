@@ -14,6 +14,7 @@ import {
   Linking,
   Platform,
   StatusBar,
+  BackHandler,
 } from 'react-native';
 import { COLORS, FONTS, RADIUS, SPACING } from '../theme';
 import { AppIcon, AppIconName } from '../components/AppIcon';
@@ -41,6 +42,27 @@ import { CompareExpertsModal } from '../components/CompareExpertsModal';
 import { RescheduleBookingModal } from '../components/RescheduleBookingModal';
 import { apiFetch, loginCustomerJwt } from '../services/apiClient';
 import { RpmLogo } from '../components/RpmLogo';
+import { AmbientBackdrop } from '../components/AmbientBackdrop';
+
+const SERVICE_COVER_IMAGES = {
+  legal: require('../../assets/images/service-legal.jpg'),
+  business: require('../../assets/images/service-business.jpg'),
+  technology: require('../../assets/images/service-technology.jpg'),
+  education: require('../../assets/images/service-education.jpg'),
+  career: require('../../assets/images/service-career.jpg'),
+  personal: require('../../assets/images/service-personal.jpg'),
+};
+
+function getServiceCoverImage(category?: string, name?: string) {
+  const key = `${category || ''} ${name || ''}`.toLowerCase();
+  if (key.includes('legal') || key.includes('property') || key.includes('deed') || key.includes('law')) return SERVICE_COVER_IMAGES.legal;
+  if (key.includes('business') || key.includes('gst') || key.includes('tax') || key.includes('finance') || key.includes('consult')) return SERVICE_COVER_IMAGES.business;
+  if (key.includes('tech') || key.includes('cloud') || key.includes('software') || key.includes('code') || key.includes('it')) return SERVICE_COVER_IMAGES.technology;
+  if (key.includes('educat') || key.includes('exam') || key.includes('math') || key.includes('tutor')) return SERVICE_COVER_IMAGES.education;
+  if (key.includes('career') || key.includes('interview') || key.includes('resume')) return SERVICE_COVER_IMAGES.career;
+  if (key.includes('personal') || key.includes('speaking') || key.includes('communication') || key.includes('coach')) return SERVICE_COVER_IMAGES.personal;
+  return SERVICE_COVER_IMAGES.legal;
+}
 
 function getCategoryIcon(categoryName: string): AppIconName {
   const c = categoryName.toLowerCase();
@@ -164,10 +186,13 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
     ]);
   };
 
-  // Review modal
+  // Review & Complaint completion modal
   const [reviewBooking, setReviewBooking] = useState<CustomerBooking | null>(null);
   const [reviewStars, setReviewStars] = useState(5);
   const [reviewText, setReviewText] = useState('');
+  const [hasComplaint, setHasComplaint] = useState(false);
+  const [complaintCategory, setComplaintCategory] = useState('Service Quality');
+  const [complaintText, setComplaintText] = useState('');
 
   // Address & Support forms
   const [newAddrLine, setNewAddrLine] = useState('');
@@ -211,6 +236,50 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
+  // Android hardware back button: close modals -> exit sub-screen -> return to Home tab
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (reviewBooking) {
+        setReviewBooking(null);
+        return true;
+      }
+      if (detailBooking) {
+        setDetailBooking(null);
+        return true;
+      }
+      if (rescheduleTarget) {
+        setRescheduleTarget(null);
+        return true;
+      }
+      if (checkoutService) {
+        setCheckoutService(null);
+        return true;
+      }
+      if (selectedService) {
+        setSelectedService(null);
+        return true;
+      }
+      if (selectedExpert) {
+        setSelectedExpert(null);
+        return true;
+      }
+      if (compareOpen) {
+        setCompareOpen(false);
+        return true;
+      }
+      if (subScreen) {
+        setSubScreen(null);
+        return true;
+      }
+      if (activeTab !== 'home') {
+        setActiveTab('home');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [reviewBooking, detailBooking, rescheduleTarget, checkoutService, selectedService, selectedExpert, compareOpen, subScreen, activeTab]);
+
   // Authenticate with shared API (JWT) & poll live booking/quote updates from Expertise App & Admin Panel
   useEffect(() => {
     let active = true;
@@ -248,6 +317,19 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
               const id = String(rp.id);
               const existing = byId.get(id);
               const photoUrl = typeof rp.profilePhotoUrl === 'string' ? rp.profilePhotoUrl : undefined;
+              const regCatPrices = Array.isArray(rp.selectedCategories)
+                ? (rp.selectedCategories as Array<Record<string, unknown>>)
+                    .map((sc) => Number(sc.customerPrice || sc.providerPrice || sc.defaultPrice) || 0)
+                    .filter((n) => n > 0)
+                : [];
+              const computedStartingPrice =
+                Number(rp.startingPrice) > 0
+                  ? Number(rp.startingPrice)
+                  : regCatPrices.length > 0
+                    ? Math.min(...regCatPrices)
+                    : Number(rp.servicePrice) > 0
+                      ? Number(rp.servicePrice)
+                      : existing?.startingPrice || 1500;
               if (existing) {
                 byId.set(id, {
                   ...existing,
@@ -255,6 +337,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
                   qualifications: (rp.qualifications as string) || existing.qualifications,
                   rating: rp.rating ? Number(rp.rating) : existing.rating,
                   reviewsCount: rp.reviewsCount !== undefined ? Number(rp.reviewsCount) : existing.reviewsCount,
+                  startingPrice: computedStartingPrice,
                 });
               } else {
                 const name = String(rp.name || 'Verified Expert');
@@ -277,7 +360,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
                   providerLocation: String(rp.providerLocation || 'Chennai, Tamil Nadu'),
                   deliveryModes: ['Online', 'At Provider Location'],
                   availabilitySummary: 'Mon–Sat • 10:00 AM – 06:00 PM',
-                  startingPrice: 1500,
+                  startingPrice: computedStartingPrice,
                   recommended: true,
                 });
               }
@@ -292,7 +375,19 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
             const byId = new Map(prev.map((s) => [s.id, s]));
             for (const rs of publicServices) {
               const id = String(rs.id);
-              if (!byId.has(id)) {
+              const syncedPrice = Number(rs.customerPrice || rs.providerPrice) || 1500;
+              const syncedRating = Number(rs.averageRating || rs.rating) || 4.9;
+              const syncedReviewsCount = rs.reviewsCount !== undefined ? Number(rs.reviewsCount) : undefined;
+              const existingSrv = byId.get(id);
+              if (existingSrv) {
+                byId.set(id, {
+                  ...existingSrv,
+                  name: String(rs.name || existingSrv.name),
+                  price: syncedPrice,
+                  rating: syncedRating,
+                  reviewsCount: syncedReviewsCount ?? existingSrv.reviewsCount,
+                });
+              } else {
                 byId.set(id, {
                   id,
                   code: String(rs.code || `SRV-CHN-${id.slice(-3)}`),
@@ -303,7 +398,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
                   expertId: String(rs.providerId || 'prv-1'),
                   expertName: String(rs.providerName || 'Verified Expert'),
                   pricingModel: (rs.pricingModel as PricingModel) || 'Fixed',
-                  price: Number(rs.customerPrice || rs.providerPrice) || 1500,
+                  price: syncedPrice,
                   sessionCount: Number(rs.sessionCount) || 1,
                   durationMins: Number(rs.durationMins) || 45,
                   travelCharge: Number(rs.travelCharge) || 0,
@@ -313,7 +408,8 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
                   availableSlots: ['10:00 AM', '11:30 AM', '03:00 PM', '05:00 PM'],
                   locations: Array.isArray(rs.locations) ? (rs.locations as string[]) : ['Adyar'],
                   cancellationPolicy: String(rs.cancellationPolicy || 'Free cancellation up to 12 hours prior.'),
-                  rating: 4.9,
+                  rating: syncedRating,
+                  reviewsCount: syncedReviewsCount,
                   featured: true,
                 });
               }
@@ -440,6 +536,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
         locationOrMeeting: newBk.locationOrMeeting,
         instructions: newBk.requirementText || '',
         totalAmount: newBk.totalAmount,
+        paymentMethod: newBk.paymentMethod || 'UPI',
       }),
     }).catch(() => {});
     setNotifications((prev) => [
@@ -525,37 +622,116 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
     Alert.alert('Booking Cancelled', `${bk.bookingId} cancelled under policy.`);
   };
 
-  const handleSubmitReview = () => {
+  const handleSubmitReview = async () => {
     if (!reviewBooking || !reviewText.trim()) {
-      Alert.alert('Validation', 'Please write brief feedback for your completed service.');
+      Alert.alert('Feedback Required', 'Please enter your comments so the service process can be completed.');
       return;
     }
-    setReviews((prev) => [
+    if (hasComplaint && !complaintText.trim()) {
+      Alert.alert('Complaint Details Required', 'Please describe your complaint or turn off the complaint option.');
+      return;
+    }
+    const targetBooking = reviewBooking;
+    const trimmedComment = reviewText.trim();
+    const trimmedComplaint = hasComplaint ? complaintText.trim() : '';
+
+    const nextReviews = [
       {
         id: `rev-${Date.now()}`,
-        serviceId: reviewBooking.serviceId,
-        expertId: reviewBooking.expertId,
+        serviceId: targetBooking.serviceId,
+        expertId: targetBooking.expertId,
         customerName: session.name,
         rating: reviewStars,
-        comment: reviewText.trim(),
-        date: '09 Dec 2026',
+        comment: trimmedComment,
+        date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
       },
-      ...prev,
-    ]);
-    apiFetch('/api/v1/reviews', {
-      method: 'POST',
-      body: JSON.stringify({
-        bookingId: reviewBooking.bookingId,
-        providerId: reviewBooking.expertId,
-        customerName: session.name,
-        rating: reviewStars,
-        comment: reviewText.trim(),
-      }),
-    }).catch(() => {});
-    setBookings((prev) => prev.map((b) => (b.id === reviewBooking.id ? { ...b, reviewed: true } : b)));
+      ...reviews,
+    ];
+    setReviews(nextReviews);
+
+    // Immediately recalculate live average rating for the service and expert
+    const srvRevs = nextReviews.filter((r) => r.serviceId === targetBooking.serviceId);
+    const expRevs = nextReviews.filter((r) => r.expertId === targetBooking.expertId);
+    const newSrvAvg = srvRevs.length > 0
+      ? Number((srvRevs.reduce((s, r) => s + r.rating, 0) / srvRevs.length).toFixed(1))
+      : reviewStars;
+    const newExpAvg = expRevs.length > 0
+      ? Number((expRevs.reduce((s, r) => s + r.rating, 0) / expRevs.length).toFixed(1))
+      : reviewStars;
+
+    setServices((prev) =>
+      prev.map((s) =>
+        s.id === targetBooking.serviceId || s.expertId === targetBooking.expertId
+          ? { ...s, rating: s.id === targetBooking.serviceId ? newSrvAvg : newExpAvg, reviewsCount: (s.reviewsCount || 0) + 1 }
+          : s
+      )
+    );
+    setExperts((prev) =>
+      prev.map((e) =>
+        e.id === targetBooking.expertId
+          ? { ...e, rating: newExpAvg, reviewsCount: (e.reviewsCount || 0) + 1 }
+          : e
+      )
+    );
+
+    setBookings((prev) =>
+      prev.map((b) =>
+        b.id === targetBooking.id
+          ? {
+              ...b,
+              reviewed: true,
+              customerRating: reviewStars,
+              customerComplaint: trimmedComplaint || undefined,
+              processCompleted: true,
+            }
+          : b
+      )
+    );
+
+    let disputeRef = '';
+    try {
+      const res = await apiFetch<{ disputeCode?: string; providerRating?: number; providerReviewsCount?: number }>('/api/v1/reviews', {
+        method: 'POST',
+        body: JSON.stringify({
+          bookingId: targetBooking.bookingId,
+          serviceId: targetBooking.serviceId,
+          serviceName: targetBooking.serviceName,
+          providerId: targetBooking.expertId,
+          providerName: targetBooking.expertName,
+          customerName: session.name,
+          rating: reviewStars,
+          comment: trimmedComment,
+          complaint: trimmedComplaint,
+          complaintCategory: hasComplaint ? complaintCategory : '',
+        }),
+      });
+      if (res?.disputeCode) disputeRef = res.disputeCode;
+      if (res?.providerRating) {
+        setExperts((prev) =>
+          prev.map((e) =>
+            e.id === targetBooking.expertId
+              ? { ...e, rating: res.providerRating!, reviewsCount: res.providerReviewsCount ?? e.reviewsCount }
+              : e
+          )
+        );
+      }
+    } catch {
+      // Local state already updated
+    }
+
     setReviewBooking(null);
+    setReviewStars(5);
     setReviewText('');
-    Alert.alert('Thank You', 'Your review has been published.');
+    setHasComplaint(false);
+    setComplaintCategory('Service Quality');
+    setComplaintText('');
+
+    Alert.alert(
+      'Service Process Completed',
+      trimmedComplaint
+        ? `Thank you for rating ${reviewStars}★. Your feedback is published and your complaint${disputeRef ? ` (${disputeRef})` : ''} has been logged for Admin support.`
+        : `Thank you for rating ${reviewStars}★! Your feedback is published and the service is now marked complete.`
+    );
   };
 
   const renderHeader = () => (
@@ -570,7 +746,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
           </TouchableOpacity>
         ) : (
           <View style={styles.brandRow}>
-            <RpmLogo variant="dark" compact size="sm" />
+            <RpmLogo variant="light" compact size="sm" />
             <View>
               <Text style={styles.headerTitle}>RPM</Text>
               <View style={styles.inlineRow}>
@@ -781,7 +957,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
       return (
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
           <View style={styles.hero}>
-            <RpmLogo variant="dark" size="md" subtitle="SERVICES MARKETPLACE" />
+            <RpmLogo variant="light" size="md" subtitle="SERVICES MARKETPLACE" />
             <Image source={TRUST_IMG} style={styles.aboutArt} resizeMode="cover" />
             <Text style={[styles.heroTitle, { marginTop: 12 }]}>About RPM</Text>
             <Text style={[styles.heroLabel, { marginTop: 6, lineHeight: 18 }]}>
@@ -1180,26 +1356,50 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
             );
           })}
 
-          {/* Featured Services */}
-          <Text style={styles.sectionTitle}>Featured Services in {session.locality}</Text>
-          {services.filter(
-            (s) => s.featured && (deliveryFilter === 'All' || s.deliveryModes.includes(deliveryFilter))
-          ).map((srv) => (
-            <TouchableOpacity key={srv.id} style={styles.card} onPress={() => openServiceDetails(srv)}>
-              <View style={styles.rowBetween}>
-                <Text style={styles.badge}>{srv.pricingModel}</Text>
-                <Text style={styles.price}>₹{srv.price}</Text>
-              </View>
-              <Text style={[styles.cardTitle, { marginTop: 6 }]}>{srv.name}</Text>
-              <Text style={styles.meta}>{srv.expertName} • {srv.durationMins} mins • {srv.deliveryModes.join(' / ')}</Text>
+          {/* Recommended Services Carousel (Photo-first cards) */}
+          <View style={styles.rowBetween}>
+            <Text style={styles.sectionTitle}>Recommended</Text>
+            <TouchableOpacity onPress={() => setActiveTab('explore')}>
+              <Text style={styles.link}>See All</Text>
             </TouchableOpacity>
-          ))}
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+            {services
+              .filter((s) => deliveryFilter === 'All' || s.deliveryModes.includes(deliveryFilter))
+              .map((srv) => (
+                <TouchableOpacity
+                  key={srv.id}
+                  activeOpacity={0.9}
+                  style={styles.recCard}
+                  onPress={() => openServiceDetails(srv)}
+                >
+                  <Image
+                    source={getServiceCoverImage(srv.category, srv.name)}
+                    style={styles.recImage}
+                    resizeMode="cover"
+                  />
+                  <Text style={styles.recTitle} numberOfLines={1}>{srv.name}</Text>
+                  <Text style={styles.recSub} numberOfLines={1}>{srv.expertName}</Text>
+                  <Text style={styles.recLoc} numberOfLines={1}>
+                    {srv.locations?.[0] || session.locality}, Chennai  •  ₹{srv.price.toLocaleString('en-IN')}
+                  </Text>
+                  <View style={styles.recRatingRow}>
+                    <Text style={styles.recStar}>★</Text>
+                    <Text style={styles.recRatingVal}>{Number(srv.rating || 4.9).toFixed(1)}</Text>
+                    <Text style={styles.recRatingMeta}>
+                      ({srv.reviewsCount || 24})  •  {srv.durationMins}m
+                    </Text>
+                  </View>
+                  <Text style={styles.recCategory} numberOfLines={1}>{srv.category}</Text>
+                </TouchableOpacity>
+              ))}
+          </ScrollView>
 
           {/* Recently Viewed */}
           {recentlyViewedIds.length > 0 && (
             <>
               <Text style={styles.sectionTitle}>Recently Viewed</Text>
-              {APPROVED_SERVICES.filter((s) => recentlyViewedIds.includes(s.id)).map((srv) => (
+              {services.filter((s) => recentlyViewedIds.includes(s.id)).map((srv) => (
                 <TouchableOpacity key={srv.id} style={styles.card} onPress={() => openServiceDetails(srv)}>
                   <Text style={styles.cardTitle}>{srv.name}</Text>
                   <Text style={styles.meta}>{srv.category} • ₹{srv.price}</Text>
@@ -1287,12 +1487,24 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
           ) : (
             filteredServices.map((srv) => (
               <View key={srv.id} style={styles.card}>
+                <Image
+                  source={getServiceCoverImage(srv.category, srv.name)}
+                  style={styles.exploreServiceImg}
+                  resizeMode="cover"
+                />
                 <View style={styles.rowBetween}>
                   <Text style={styles.badge}>{srv.category} • {srv.pricingModel}</Text>
                   <Text style={styles.price}>₹{srv.price}</Text>
                 </View>
                 <Text style={[styles.cardTitle, { marginTop: 6 }]}>{srv.name}</Text>
-                <Text style={styles.meta}>{srv.expertName} • ★ {srv.rating} • {srv.durationMins} mins</Text>
+                <View style={styles.ratingAvgRow}>
+                  <View style={styles.ratingAvgPill}>
+                    <Text style={styles.ratingAvgText}>★ {Number(srv.rating || 4.9).toFixed(1)} Avg</Text>
+                  </View>
+                  <Text style={styles.meta}>
+                    {srv.reviewsCount ? `${srv.reviewsCount} reviews • ` : ''}{srv.expertName} • {srv.durationMins} mins
+                  </Text>
+                </View>
                 <Text style={styles.meta}>Models: {srv.bookingModels.join(', ')}</Text>
                 <View style={styles.btnRow}>
                   <TouchableOpacity
@@ -1329,8 +1541,33 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
 
     // 3. BOOKINGS TAB (My Bookings + Quotation Management)
     if (activeTab === 'bookings') {
+      const awaitingFeedback = bookings.filter((b) => b.bookingStatus === 'Completed' && !b.reviewed);
       return (
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+          {awaitingFeedback.length > 0 && (
+            <View style={styles.pendingRatingBanner}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.pendingRatingTitle}>
+                  Action Required: Rate {awaitingFeedback.length} Completed Service{awaitingFeedback.length > 1 ? 's' : ''}
+                </Text>
+                <Text style={styles.pendingRatingSub}>
+                  Rate out of 5 stars and add your comments (or report a complaint) to finalize the service.
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.pendingRatingBtn}
+                onPress={() => {
+                  setReviewStars(5);
+                  setReviewText('');
+                  setHasComplaint(false);
+                  setComplaintText('');
+                  setReviewBooking(awaitingFeedback[0]);
+                }}
+              >
+                <Text style={styles.pendingRatingBtnText}>Rate Now</Text>
+              </TouchableOpacity>
+            </View>
+          )}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
             {['All', 'Quotations', 'Pending', 'Upcoming', 'In Progress', 'Completed', 'Cancelled'].map((t) => (
               <TouchableOpacity
@@ -1353,7 +1590,13 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
               <View key={bk.id} style={styles.card}>
                 <View style={styles.rowBetween}>
                   <Text style={styles.mono}>{bk.bookingId}</Text>
-                  <Text style={styles.badge}>{bk.bookingStatus}</Text>
+                  <Text style={styles.badge}>
+                    {bk.bookingStatus === 'Completed'
+                      ? bk.reviewed
+                        ? `✓ Completed • ${bk.customerRating || 5}★`
+                        : 'Pending Customer Rating'
+                      : bk.bookingStatus}
+                  </Text>
                 </View>
                 <Text style={[styles.cardTitle, { marginTop: 6 }]}>{bk.serviceName}</Text>
                 <Text style={styles.meta}>{bk.expertName} • {bk.bookingModel} ({bk.deliveryMode})</Text>
@@ -1391,8 +1634,17 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
                     </TouchableOpacity>
                   )}
                   {bk.bookingStatus === 'Completed' && !bk.reviewed && (
-                    <TouchableOpacity style={styles.solidBtn} onPress={() => setReviewBooking(bk)}>
-                      <Text style={styles.solidBtnText}>Leave Review</Text>
+                    <TouchableOpacity
+                      style={styles.solidBtn}
+                      onPress={() => {
+                        setReviewStars(5);
+                        setReviewText('');
+                        setHasComplaint(false);
+                        setComplaintText('');
+                        setReviewBooking(bk);
+                      }}
+                    >
+                      <Text style={styles.solidBtnText}>Rate & Complete</Text>
                     </TouchableOpacity>
                   )}
                   {bk.deliveryMode === 'Online' && ['Confirmed', 'In Progress'].includes(bk.bookingStatus) && (
@@ -1488,6 +1740,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
 
   return (
     <View style={styles.root}>
+      <AmbientBackdrop />
       {renderHeader()}
       <Animated.View style={{ flex: 1, opacity: screenFade, transform: [{ translateY: screenSlide }] }}>
         {renderContent()}
@@ -1511,37 +1764,46 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
         </View>
       )}
 
-      {/* FIVE PERSISTENT BOTTOM TABS: HOME | EXPLORE | BOOKINGS | SAVED | PROFILE */}
-      <View style={styles.bottomBar}>
-        {(
-          [
-            { key: 'home', label: 'HOME', icon: 'home' },
-            { key: 'explore', label: 'EXPLORE', icon: 'explore' },
-            { key: 'bookings', label: 'BOOKINGS', icon: 'bookings' },
-            { key: 'saved', label: 'SAVED', icon: 'saved' },
-            { key: 'profile', label: 'PROFILE', icon: 'profile' },
-          ] as { key: BottomTab; label: string; icon: AppIconName }[]
-        ).map((tab) => {
-          const active = activeTab === tab.key && !subScreen;
-          return (
-            <TouchableOpacity
-              key={tab.key}
-              style={styles.bottomItem}
-              onPress={() => {
-                setSubScreen(null);
-                setActiveTab(tab.key);
-              }}
-            >
-              <View style={[styles.bottomDot, active && styles.bottomDotActive]} />
-              <AppIcon name={tab.icon} size={24} color={active ? COLORS.accent : COLORS.muted} />
-              <Text style={[styles.bottomLabel, active && styles.bottomLabelActive]}>{tab.label}</Text>
-            </TouchableOpacity>
-          );
-        })}
+      {/* FIVE PERSISTENT BOTTOM TABS: Clean White Bar with Electric Lime Active Circle */}
+      <View style={styles.bottomBarWrap}>
+        <View style={styles.bottomBar}>
+          {(
+            [
+              { key: 'home', label: 'HOME', icon: 'home' },
+              { key: 'explore', label: 'EXPLORE', icon: 'explore' },
+              { key: 'bookings', label: 'BOOKINGS', icon: 'bookings' },
+              { key: 'saved', label: 'SAVED', icon: 'saved' },
+              { key: 'profile', label: 'PROFILE', icon: 'profile' },
+            ] as { key: BottomTab; label: string; icon: AppIconName }[]
+          ).map((tab) => {
+            const active = activeTab === tab.key && !subScreen;
+            return (
+              <TouchableOpacity
+                key={tab.key}
+                style={styles.bottomItem}
+                accessibilityLabel={tab.label}
+                onPress={() => {
+                  setSubScreen(null);
+                  setActiveTab(tab.key);
+                }}
+              >
+                <View style={[styles.bottomActiveCircle, active && styles.bottomActiveCircleOn]}>
+                  <AppIcon
+                    name={tab.icon}
+                    size={21}
+                    color={active ? '#111815' : '#6B7280'}
+                    fill="none"
+                    strokeWidth={active ? 2.2 : 1.8}
+                  />
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </View>
 
       {/* Public Expert Profile Modal */}
-      <Modal visible={!!selectedExpert} animationType="slide" transparent>
+      <Modal visible={!!selectedExpert} animationType="slide" transparent onRequestClose={() => setSelectedExpert(null)}>
         <View style={styles.modalBg}>
           <View style={styles.modalCard}>
             {selectedExpert && (
@@ -1591,11 +1853,16 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
       </Modal>
 
       {/* Service Details Modal */}
-      <Modal visible={!!selectedService} animationType="slide" transparent>
+      <Modal visible={!!selectedService} animationType="slide" transparent onRequestClose={() => setSelectedService(null)}>
         <View style={styles.modalBg}>
           <View style={styles.modalCard}>
             {selectedService && (
               <ScrollView>
+                <Image
+                  source={getServiceCoverImage(selectedService.category, selectedService.name)}
+                  style={styles.exploreServiceImg}
+                  resizeMode="cover"
+                />
                 <Text style={styles.badge}>{selectedService.category} • {selectedService.pricingModel}</Text>
                 <Text style={[styles.cardTitle, { fontSize: 16, marginTop: 6 }]}>{selectedService.name}</Text>
                 <Text style={styles.subGreen}>{selectedService.expertName} • ★ {selectedService.rating}</Text>
@@ -1634,7 +1901,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
       </Modal>
 
       {/* Booking Details Modal */}
-      <Modal visible={!!detailBooking} animationType="slide" transparent>
+      <Modal visible={!!detailBooking} animationType="slide" transparent onRequestClose={() => setDetailBooking(null)}>
         <View style={styles.modalBg}>
           <View style={styles.modalCard}>
             {detailBooking && (
@@ -1736,27 +2003,93 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
         </View>
       </Modal>
 
-      {/* Review Modal */}
-      <Modal visible={!!reviewBooking} animationType="slide" transparent>
+      {/* Rate, Comment & Complaint Completion Modal */}
+      <Modal visible={!!reviewBooking} animationType="slide" transparent onRequestClose={() => setReviewBooking(null)}>
         <View style={styles.modalBg}>
           <View style={styles.modalCard}>
-            <Text style={styles.cardTitle}>Review {reviewBooking?.serviceName}</Text>
-            <View style={{ flexDirection: 'row', gap: 8, marginVertical: 10 }}>
-              {[1, 2, 3, 4, 5].map((n) => (
-                <TouchableOpacity key={n} onPress={() => setReviewStars(n)} style={[styles.chip, reviewStars >= n && styles.chipActive]}>
-                  <Text style={[styles.chipText, reviewStars >= n && styles.chipTextActive]}>{n} ★</Text>
+            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              <Text style={styles.badge}>Final Step • Complete Service Process</Text>
+              <Text style={[styles.cardTitle, { fontSize: 16, marginTop: 6 }]}>
+                Rate {reviewBooking?.serviceName}
+              </Text>
+              <Text style={styles.meta}>
+                Expert: {reviewBooking?.expertName} • #{reviewBooking?.bookingId}
+              </Text>
+
+              <Text style={[styles.cardTitle, { fontSize: 12, marginTop: 12 }]}>Your Rating (1 to 5 Stars) *</Text>
+              <View style={{ flexDirection: 'row', gap: 6, marginTop: 6, marginBottom: 4 }}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <TouchableOpacity
+                    key={n}
+                    onPress={() => setReviewStars(n)}
+                    style={[
+                      styles.chip,
+                      { flex: 1, alignItems: 'center', paddingHorizontal: 0 },
+                      reviewStars >= n && styles.chipActive,
+                    ]}
+                  >
+                    <Text style={[styles.chipText, reviewStars >= n && styles.chipTextActive]}>{n} ★</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <Text style={[styles.meta, { marginBottom: 8 }]}>
+                Selected: {reviewStars}/5 ({['', 'Poor', 'Fair', 'Good', 'Very Good', 'Excellent'][reviewStars]})
+              </Text>
+
+              <Text style={[styles.cardTitle, { fontSize: 12, marginTop: 6, marginBottom: 4 }]}>Comments / Feedback *</Text>
+              <TextInput
+                value={reviewText}
+                onChangeText={setReviewText}
+                placeholder="Share your experience with the expert's service..."
+                multiline
+                style={[styles.input, { height: 84, textAlignVertical: 'top', paddingTop: 10 }]}
+              />
+
+              <TouchableOpacity
+                onPress={() => setHasComplaint((v) => !v)}
+                style={[styles.complaintToggleRow, hasComplaint && styles.complaintToggleRowActive]}
+              >
+                <Text style={[styles.cardTitle, { fontSize: 12, color: hasComplaint ? COLORS.redText : COLORS.black }]}>
+                  {hasComplaint ? '✓ Reporting a Complaint / Issue' : '+ Have a Complaint or Issue? (Optional)'}
+                </Text>
+                <Text style={styles.meta}>{hasComplaint ? 'Tap to hide' : 'Tap to add'}</Text>
+              </TouchableOpacity>
+
+              {hasComplaint && (
+                <View style={styles.complaintBox}>
+                  <Text style={[styles.cardTitle, { fontSize: 12, color: COLORS.redText, marginBottom: 6 }]}>
+                    Complaint Category
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                    {['Service Quality', 'Delay / No-show', 'Pricing / Billing', 'Behavior'].map((cat) => (
+                      <TouchableOpacity
+                        key={cat}
+                        onPress={() => setComplaintCategory(cat)}
+                        style={[styles.chip, complaintCategory === cat && styles.chipActive]}
+                      >
+                        <Text style={[styles.chipText, complaintCategory === cat && styles.chipTextActive]}>{cat}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                  <TextInput
+                    value={complaintText}
+                    onChangeText={setComplaintText}
+                    placeholder="Describe your complaint in detail so our Chennai Support team can resolve it..."
+                    multiline
+                    style={[styles.input, { height: 80, textAlignVertical: 'top', paddingTop: 10, borderColor: '#FCA5A5' }]}
+                  />
+                </View>
+              )}
+
+              <View style={styles.btnRow}>
+                <TouchableOpacity style={styles.outlineBtn} onPress={() => setReviewBooking(null)}>
+                  <Text style={styles.outlineBtnText}>Later</Text>
                 </TouchableOpacity>
-              ))}
-            </View>
-            <TextInput value={reviewText} onChangeText={setReviewText} placeholder="Share your experience..." multiline style={[styles.input, { height: 80 }]} />
-            <View style={styles.btnRow}>
-              <TouchableOpacity style={styles.outlineBtn} onPress={() => setReviewBooking(null)}>
-                <Text style={styles.outlineBtnText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.solidBtn} onPress={handleSubmitReview}>
-                <Text style={styles.solidBtnText}>Publish Review</Text>
-              </TouchableOpacity>
-            </View>
+                <TouchableOpacity style={styles.solidBtn} onPress={handleSubmitReview}>
+                  <Text style={styles.solidBtnText}>Submit & Complete</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -1803,17 +2136,17 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.black },
+  root: { flex: 1, backgroundColor: '#F6FAF2' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: COLORS.black,
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
     paddingHorizontal: SPACING.md,
     paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 28) + 8 : 12,
     paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.12)',
+    borderBottomColor: 'rgba(227, 242, 193, 0.7)',
   },
   headerLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
   headerBackTouch: {
@@ -1868,9 +2201,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   brandBadgeText: { color: COLORS.black, fontFamily: FONTS.extrabold, fontSize: 13 },
-  headerTitle: { fontSize: 17, fontFamily: FONTS.bold, color: COLORS.white },
-  headerLoc: { fontSize: 12, color: COLORS.muted, fontFamily: FONTS.medium },
-  backText: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.white },
+  headerTitle: { fontSize: 17, fontFamily: FONTS.bold, color: COLORS.textPrimary },
+  headerLoc: { fontSize: 12, color: COLORS.textSecondary, fontFamily: FONTS.medium },
+  backText: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.textPrimary },
   notifBtn: {
     backgroundColor: COLORS.surface,
     paddingHorizontal: 12,
@@ -1878,13 +2211,15 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   notifBtnText: { fontSize: 12, fontFamily: FONTS.bold, color: COLORS.black },
-  scroll: { flex: 1, backgroundColor: COLORS.black },
-  scrollContent: { padding: SPACING.md, paddingBottom: 32, gap: 6 },
+  scroll: { flex: 1, backgroundColor: 'transparent' },
+  scrollContent: { padding: SPACING.md, paddingBottom: 14, gap: 6 },
   hero: {
-    backgroundColor: COLORS.accent,
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
     borderRadius: RADIUS.card,
     padding: 20,
     marginBottom: 8,
+    borderWidth: 1,
+    borderColor: COLORS.mintBorder,
   },
   heroArt: {
     width: '100%',
@@ -1944,23 +2279,25 @@ const styles = StyleSheet.create({
   },
   searchBarFakeText: { color: COLORS.textSecondary, fontSize: 14, fontFamily: FONTS.medium },
   promoBanner: {
-    backgroundColor: COLORS.primary,
+    backgroundColor: COLORS.brandForest,
     borderRadius: RADIUS.card,
     padding: 18,
     marginBottom: 8,
   },
   promoTitle: { fontSize: 16, fontFamily: FONTS.extrabold, color: COLORS.white },
-  promoSub: { fontSize: 13, fontFamily: FONTS.medium, color: COLORS.white, marginTop: 4 },
-  sectionTitle: { fontSize: 18, fontFamily: FONTS.extrabold, color: COLORS.white, marginBottom: 8, marginTop: 8 },
+  promoSub: { fontSize: 13, fontFamily: FONTS.medium, color: '#E5E7EB', marginTop: 4 },
+  sectionTitle: { fontSize: 18, fontFamily: FONTS.extrabold, color: COLORS.textPrimary, marginBottom: 8, marginTop: 8 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  link: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.accent },
+  link: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.brandSecondary },
   catCard: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.mintLight,
     borderRadius: RADIUS.card,
     padding: 16,
     marginRight: 8,
     width: 148,
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.mintBorder,
   },
   catIconBox: {
     width: 52,
@@ -2007,16 +2344,20 @@ const styles = StyleSheet.create({
   modeSub: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.textSecondary, marginTop: 4, textAlign: 'center' },
   modeSubActive: { color: COLORS.black },
   card: {
-    backgroundColor: COLORS.white,
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
     borderRadius: RADIUS.card,
     padding: 18,
     marginBottom: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(236, 238, 235, 0.9)',
   },
   listCard: {
-    backgroundColor: COLORS.white,
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
     borderRadius: RADIUS.listItem,
     padding: 16,
     marginBottom: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(236, 238, 235, 0.9)',
   },
   listRowLeft: {
     flexDirection: 'row',
@@ -2073,6 +2414,28 @@ const styles = StyleSheet.create({
   },
   mono: { fontSize: 12, fontFamily: FONTS.bold, color: COLORS.primary },
   price: { fontSize: 20, fontFamily: FONTS.extrabold, color: COLORS.black },
+  recCard: { width: 244, marginRight: 14 },
+  recImage: { width: 244, height: 148, borderRadius: 16, backgroundColor: COLORS.surface, marginBottom: 10 },
+  recTitle: { fontSize: 15, fontFamily: FONTS.extrabold, color: COLORS.black },
+  recSub: { fontSize: 13, fontFamily: FONTS.medium, color: COLORS.textSecondary, marginTop: 2 },
+  recLoc: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.textSecondary, marginTop: 3 },
+  recRatingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 5 },
+  recStar: { fontSize: 13, color: COLORS.black },
+  recRatingVal: { fontSize: 13, fontFamily: FONTS.extrabold, color: COLORS.black },
+  recRatingMeta: { fontSize: 12, fontFamily: FONTS.regular, color: COLORS.textSecondary },
+  recCategory: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.textSecondary, marginTop: 4 },
+  exploreServiceImg: { width: '100%', height: 144, borderRadius: 14, backgroundColor: COLORS.surface, marginBottom: 10 },
+  ratingAvgRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+  ratingAvgPill: { backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 99, paddingHorizontal: 8, paddingVertical: 2 },
+  ratingAvgText: { fontSize: 11, fontFamily: FONTS.extrabold, color: '#B45309' },
+  pendingRatingBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 14, padding: 12, marginBottom: 12 },
+  pendingRatingTitle: { fontSize: 12, fontFamily: FONTS.extrabold, color: '#92400E' },
+  pendingRatingSub: { fontSize: 11, fontFamily: FONTS.regular, color: '#B45309', marginTop: 2 },
+  pendingRatingBtn: { backgroundColor: COLORS.primary, borderRadius: 99, paddingHorizontal: 14, paddingVertical: 8 },
+  pendingRatingBtnText: { fontSize: 11, fontFamily: FONTS.bold, color: COLORS.white },
+  complaintToggleRow: { marginTop: 12, padding: 11, borderRadius: 12, backgroundColor: COLORS.surface, borderWidth: 1, borderColor: COLORS.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  complaintToggleRowActive: { backgroundColor: '#FEF2F2', borderColor: '#FCA5A5' },
+  complaintBox: { marginTop: 8, padding: 10, borderRadius: 12, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA' },
   input: {
     backgroundColor: COLORS.surface,
     borderWidth: 1,
@@ -2093,9 +2456,9 @@ const styles = StyleSheet.create({
     minHeight: 38,
     justifyContent: 'center',
   },
-  chipActive: { backgroundColor: COLORS.accent },
-  chipText: { fontSize: 12, fontFamily: FONTS.bold, color: COLORS.black },
-  chipTextActive: { color: COLORS.black, fontFamily: FONTS.extrabold },
+  chipActive: { backgroundColor: COLORS.brandForest },
+  chipText: { fontSize: 12, fontFamily: FONTS.bold, color: COLORS.textSecondary },
+  chipTextActive: { color: COLORS.white, fontFamily: FONTS.extrabold },
   miniPill: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.pill,
@@ -2136,20 +2499,30 @@ const styles = StyleSheet.create({
   destructiveBtnText: { fontSize: 14, fontFamily: FONTS.bold, color: COLORS.white },
   quoteBox: { backgroundColor: COLORS.surface, borderRadius: RADIUS.listItem, padding: 14, marginTop: 8 },
   quoteTitle: { fontSize: 13, fontFamily: FONTS.bold, color: COLORS.black },
+  bottomBarWrap: {
+    paddingHorizontal: 14,
+    paddingTop: 6,
+    paddingBottom: Platform.OS === 'ios' ? 14 : 10,
+    backgroundColor: 'transparent',
+  },
   bottomBar: {
     flexDirection: 'row',
-    backgroundColor: COLORS.black,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.12)',
-    paddingTop: 10,
-    paddingBottom: Platform.OS === 'ios' ? 20 : 12,
-    paddingHorizontal: 6,
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    borderRadius: 999,
+    height: 60,
+    paddingHorizontal: 8,
+    borderWidth: 1,
+    borderColor: '#ECEEEB',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
   },
-  bottomItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 48 },
-  bottomDot: { width: 20, height: 4, borderRadius: RADIUS.pill, backgroundColor: 'transparent' },
-  bottomDotActive: { backgroundColor: COLORS.accent },
-  bottomLabel: { fontSize: 12, fontFamily: FONTS.medium, color: COLORS.muted },
-  bottomLabelActive: { color: COLORS.accent, fontFamily: FONTS.bold },
+  bottomItem: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 48 },
+  bottomActiveCircle: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
+  bottomActiveCircleOn: { backgroundColor: COLORS.brandPrimary },
   modalBg: {
     flex: 1,
     backgroundColor: COLORS.scrim,

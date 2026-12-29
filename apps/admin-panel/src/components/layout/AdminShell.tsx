@@ -9,7 +9,6 @@ import {
   Home,
   Menu,
   X,
-  Info,
   Sun,
   Moon,
   Shield,
@@ -406,11 +405,6 @@ export function AdminShell({
                 <span className="rounded-md bg-emerald-50 dark:bg-emerald-950 px-2 py-0.5 font-semibold text-emerald-900 dark:text-emerald-300">
                   {activeInfo.item.label}
                 </span>
-              </div>
-
-              <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 px-3 py-1 text-[11px] font-medium text-emerald-900 dark:text-emerald-300">
-                <Info className="h-3.5 w-3.5 shrink-0" />
-                <span>Chennai Launch Sample Data (Isolated LocalStorage Layer — Spring Boot API Pending)</span>
               </div>
             </div>
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, CheckCircle2, XCircle } from 'lucide-react';
 import { useAdmin } from '../context/AdminContext';
+import { apiRequest } from '../services/apiClient';
 import type { Transaction, RefundRequest, ProviderPayout } from '../types/admin';
 import { PageHeader, StatusBadge, DataTable, type ColumnDef, KpiCard, Modal } from '../components/ui/AdminUI';
 
@@ -17,11 +18,15 @@ export function TransactionsPage() {
     { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
   ];
 
+  const totalCollected = transactions.reduce((s, t) => s + (t.collectedAmount || 0), 0);
+  const totalAdminComm = transactions.reduce((s, t) => s + (t.commissionAmount || 0), 0);
+  const totalExpertCredited = transactions.reduce((s, t) => s + (t.providerPayable || 0), 0);
+
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Transactions"
-        subtitle="Payment gateway transactions keeping gross amount, collected payments, and commission distinct"
+        title="Transactions & Payment Split"
+        subtitle="Customer payments automatically split commission % to Admin Wallet and remaining net earnings to Experts' withdrawable wallets"
         actions={
           <button
             onClick={() =>
@@ -37,6 +42,11 @@ export function TransactionsPage() {
           </button>
         }
       />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <KpiCard label="Total Customer Payments" value={`₹${totalCollected.toLocaleString('en-IN')}`} sub={`${transactions.length} transactions`} />
+        <KpiCard label="Admin Commission Wallet" value={`₹${totalAdminComm.toLocaleString('en-IN')}`} sub="Auto-transferred on payment" />
+        <KpiCard label="Credited to Experts' Wallets" value={`₹${totalExpertCredited.toLocaleString('en-IN')}`} sub="Withdrawable anytime by experts" />
+      </div>
       <DataTable data={transactions} columns={columns} searchPlaceholder="Search txn ID, booking ID, customer..." searchText={(r) => `${r.txnId} ${r.bookingId} ${r.customerName} ${r.providerName}`} />
     </div>
   );
@@ -163,8 +173,16 @@ export function PlatformCommissionPage() {
               {hasPermission('commission.manage') && (
                 <button
                   onClick={() => {
+                    apiRequest(`/api/v1/categories/${c.id}`, {
+                      method: 'PATCH',
+                      body: JSON.stringify({
+                        commissionPct: c.commissionPct,
+                        actor: 'Kavya Sharma',
+                        reason: 'Category commission rule updated',
+                      }),
+                    }).catch(() => {});
                     logActivity('Updated Commission', c.name, 'Previous %', `${c.commissionPct}%`, 'Category commission rule updated');
-                    addToast(`Saved ${c.commissionPct}% commission for ${c.name}.`, 'success');
+                    addToast(`Saved ${c.commissionPct}% commission for ${c.name} (synced to payment split).`, 'success');
                   }}
                   className="ml-auto rounded-lg bg-emerald-800 px-3 py-1.5 font-semibold text-white cursor-pointer"
                 >
