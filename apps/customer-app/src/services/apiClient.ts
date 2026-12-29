@@ -220,8 +220,12 @@ export async function compareExpertsApi(ids: string[]) {
   };
 }
 
-export async function getExpertSlotsApi(providerId: string) {
-  const res = await fetch(`${API_BASE_URL}/api/v1/providers/${providerId}/slots`, {
+export async function getExpertSlotsApi(providerId: string, serviceId?: string, durationMins?: number) {
+  const params = new URLSearchParams();
+  if (serviceId) params.set('serviceId', serviceId);
+  if (durationMins) params.set('durationMins', String(durationMins));
+  const qs = params.toString();
+  const res = await fetch(`${API_BASE_URL}/api/v1/providers/${providerId}/slots${qs ? `?${qs}` : ''}`, {
     headers: {
       'Content-Type': 'application/json',
       ...(customerJwt ? { Authorization: `Bearer ${customerJwt}` } : {}),
@@ -247,9 +251,26 @@ export async function getExpertSlotsApi(providerId: string) {
 
 export async function rescheduleBookingApi(
   bookingId: string,
-  payload: { newDate: string; newTime: string; reschedulingFee?: number; reason?: string; actor?: string }
+  payload: { newDate: string; newTime: string; reschedulingFee?: number; reason?: string; actor?: string; timezone?: string }
 ) {
   const res = await fetch(`${API_BASE_URL}/api/v1/bookings/${bookingId}/reschedule`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(customerJwt ? { Authorization: `Bearer ${customerJwt}` } : {}),
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+  return data;
+}
+
+export async function cancelBookingApi(
+  bookingId: string,
+  payload: { reason?: string; actor?: string; role?: string; lateCancellation?: boolean }
+) {
+  const res = await fetch(`${API_BASE_URL}/api/v1/bookings/${bookingId}/cancel`, {
     method: 'PATCH',
     headers: {
       'Content-Type': 'application/json',
@@ -298,8 +319,9 @@ export async function apiFetch<T>(
       ...(options.headers || {}),
     },
   });
+  const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
+    throw new Error((data as { error?: string })?.error || `HTTP ${res.status}`);
   }
-  return (await res.json()) as T;
+  return data as T;
 }

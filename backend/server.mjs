@@ -186,7 +186,7 @@ function base64Url(input) {
 function signJwt(payload, ttlSeconds = 86400) {
   const header = base64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const now = Math.floor(Date.now() / 1000);
-  const body = base64Url(JSON.stringify({ ...payload, iat: now, exp: now + ttlSeconds }));
+  const body = base64Url(JSON.stringify({ ...payload, jti: crypto.randomBytes(8).toString('hex'), iat: now, exp: now + ttlSeconds }));
   const sig = crypto
     .createHmac('sha256', JWT_SECRET)
     .update(`${header}.${body}`)
@@ -663,6 +663,247 @@ if (!db.adminWallet) {
     totalGrossCollected: seedGross,
     totalExpertCredited: Math.max(0, seedGross - seedComm),
   };
+}
+
+function isValidTimeZone(tz) {
+  if (!tz || typeof tz !== 'string') return false;
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: tz.trim() });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function parseTimeToMins(str) {
+  const s = String(str || '').trim().toUpperCase();
+  const m12 = s.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/);
+  if (m12) {
+    let h = Number(m12[1]);
+    const min = Number(m12[2]);
+    const mer = m12[3];
+    if (h < 1 || h > 12 || min < 0 || min > 59) return null;
+    if (mer === 'AM' && h === 12) h = 0;
+    if (mer === 'PM' && h !== 12) h += 12;
+    return h * 60 + min;
+  }
+  const m24 = s.match(/^(\d{1,2}):(\d{2})$/);
+  if (m24) {
+    const h = Number(m24[1]);
+    const min = Number(m24[2]);
+    if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+    return h * 60 + min;
+  }
+  return null;
+}
+
+function formatMinsToTime(totalMins) {
+  const mins = ((totalMins % 1440) + 1440) % 1440;
+  const h24 = Math.floor(mins / 60);
+  const m = mins % 60;
+  const mer = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${mer}`;
+}
+
+function parseWorkingHours(hoursStr) {
+  const raw = String(hoursStr || '10:00 AM – 06:00 PM');
+  const parts = raw.split(/\s*[–—-]\s*/);
+  if (parts.length !== 2) return { startMins: 600, endMins: 1080, valid: false };
+  const startMins = parseTimeToMins(parts[0]);
+  const endMins = parseTimeToMins(parts[1]);
+  if (startMins === null || endMins === null || endMins <= startMins) {
+    return { startMins: 600, endMins: 1080, valid: false };
+  }
+  return { startMins, endMins, valid: true };
+}
+
+function isWorkingDay(dateStr, workingDaysStr) {
+  const parsed = new Date(dateStr);
+  if (Number.isNaN(parsed.getTime())) return true;
+  const dayNames = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  const dayIdx = parsed.getDay();
+  const wd = String(workingDaysStr || 'Mon–Sat').toLowerCase().trim();
+  if (!wd || wd.includes('all') || wd.includes('daily') || wd.includes('mon–sun') || wd.includes('mon-sun')) return true;
+  if (wd.includes('mon–fri') || wd.includes('mon-fri')) return dayIdx >= 1 && dayIdx <= 5;
+  if (wd.includes('mon–sat') || wd.includes('mon-sat')) return dayIdx >= 1 && dayIdx <= 6;
+  const tokens = wd.split(/[\s,;/]+/).map((t) => t.slice(0, 3));
+  return tokens.includes(dayNames[dayIdx]);
+}
+
+function buildProviderAvailabilitySlots(prov, durationMins = 45) {
+  const avail = prov.availability || {};
+  const tz = isValidTimeZone(avail.timezone) ? avail.timezone : 'Asia/Kolkata';
+  const { startMins, endMins } = parseWorkingHours(avail.hours || '10:00 AM – 06:00 PM');
+  const slotStep = Math.max(15, Number(avail.slotMins) || 45);
+  const bufferMins = Math.max(0, Number(avail.bufferMins) || 15);
+  const maxDaily = Math.max(1, Number(avail.maxDailyBookings) || 8);
+  const effectiveDuration = Math.max(15, Number(durationMins) || slotStep);
+
+  // Build candidate start times either from customSlots or dynamically from working hours + slot/buffer
+  let candidateStartMins = [];
+  if (Array.isArray(avail.customSlots) && avail.customSlots.length > 0) {
+    candidateStartMins = avail.customSlots
+      .map((t) => parseTimeToMins(t))
+      .filter((m) => m !== null && m >= startMins && m + effectiveDuration <= endMins)
+      .sort((a, b) => a - b);
+  } else {
+    const step = Math.max(15, slotStep + bufferMins);
+    for (let t = startMins; t + effectiveDuration <= endMins; t += step) {
+      candidateStartMins.push(t);
+    }
+  }
+
+  const dates = ['11 Dec 2026', '12 Dec 2026', '13 Dec 2026', '14 Dec 2026', '15 Dec 2026'];
+  const blockedTokens = String(avail.blockedDates || '')
+    .split(/[,;\n]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s && s !== 'none');
+
+  const datesPayload = dates.map((d) => {
+    const isBlockedDate = blockedTokens.some((b) => d.toLowerCase().includes(b) || b.includes(d.toLowerCase()));
+    const isDayOpen = isWorkingDay(d, avail.workingDays || 'Mon–Sat');
+    const dayBookings = db.bookings.filter(
+      (b) =>
+        b.providerId === prov.id &&
+        b.date === d &&
+        ['Confirmed', 'In Progress', 'Awaiting Provider Response', 'Rescheduled'].includes(b.bookingStatus)
+    );
+    const dailyCapReached = dayBookings.length >= maxDaily;
+    const blocked = Boolean(avail.temporarilyUnavailable) || isBlockedDate || !isDayOpen || dailyCapReached;
+
+    const slots = candidateStartMins.map((sMin) => {
+      const timeLabel = formatMinsToTime(sMin);
+      const endLabel = formatMinsToTime(sMin + effectiveDuration);
+      const conflict = dayBookings.find((b) => {
+        const bStart = parseTimeToMins(b.time);
+        if (bStart === null) return b.time === timeLabel;
+        const bDur = Math.max(15, Number(b.durationMins) || slotStep);
+        const bEnd = bStart + bDur;
+        const newEnd = sMin + effectiveDuration;
+        return sMin < bEnd + bufferMins && bStart < newEnd + bufferMins;
+      });
+      const available = !blocked && !conflict;
+      return {
+        time: timeLabel,
+        endTime: endLabel,
+        durationMins: effectiveDuration,
+        available,
+        booked: Boolean(conflict),
+        reason: avail.temporarilyUnavailable
+          ? 'Expert temporarily unavailable'
+          : isBlockedDate
+            ? 'Unavailable date'
+            : !isDayOpen
+              ? 'Outside working days'
+              : dailyCapReached
+                ? 'Daily booking limit reached'
+                : conflict
+                  ? 'Already booked'
+                  : '',
+      };
+    });
+
+    return {
+      date: d,
+      blocked,
+      blockedReason: avail.temporarilyUnavailable
+        ? 'On Leave'
+        : isBlockedDate
+          ? 'Unavailable Date'
+          : !isDayOpen
+            ? 'Non-working Day'
+            : dailyCapReached
+              ? 'Fully Booked'
+              : '',
+      slots,
+    };
+  });
+
+  return {
+    providerId: prov.id,
+    providerName: prov.name,
+    timezone: tz,
+    workingDays: avail.workingDays || 'Mon–Sat',
+    hours: avail.hours || '10:00 AM – 06:00 PM',
+    slotMins: slotStep,
+    bufferMins,
+    maxDailyBookings: maxDaily,
+    serviceDurationMins: effectiveDuration,
+    temporarilyUnavailable: Boolean(avail.temporarilyUnavailable),
+    rescheduleCutoffHours: 4,
+    standardRescheduleFee: 0,
+    lateRescheduleFee: 150,
+    dates: datesPayload,
+  };
+}
+
+function validateBookingAvailability(prov, { date, time, durationMins, timezone, excludeBookingId }) {
+  if (timezone && !isValidTimeZone(timezone)) {
+    return { ok: false, status: 400, error: `Invalid timezone "${timezone}". Please use a valid IANA timezone (e.g., Asia/Kolkata).` };
+  }
+  const avail = prov.availability || {};
+  if (avail.temporarilyUnavailable) {
+    return { ok: false, status: 409, error: `${prov.name} is temporarily unavailable for new bookings.` };
+  }
+  const blockedTokens = String(avail.blockedDates || '')
+    .split(/[,;\n]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s && s !== 'none');
+  if (blockedTokens.some((b) => String(date || '').toLowerCase().includes(b) || b.includes(String(date || '').toLowerCase()))) {
+    return { ok: false, status: 409, error: `${prov.name} is unavailable on ${date}. Please choose another date.` };
+  }
+  if (!isWorkingDay(date, avail.workingDays || 'Mon–Sat')) {
+    return { ok: false, status: 409, error: `${date} is outside ${prov.name}'s working days (${avail.workingDays || 'Mon–Sat'}).` };
+  }
+
+  const slotStart = parseTimeToMins(time);
+  const { startMins, endMins } = parseWorkingHours(avail.hours || '10:00 AM – 06:00 PM');
+  const effDur = Math.max(15, Number(durationMins) || Number(avail.slotMins) || 45);
+  const bufferMins = Math.max(0, Number(avail.bufferMins) || 15);
+  const maxDaily = Math.max(1, Number(avail.maxDailyBookings) || 8);
+
+  if (slotStart === null) {
+    return { ok: false, status: 400, error: `Invalid time slot "${time}". Expected format like "10:00 AM".` };
+  }
+  if (slotStart < startMins || slotStart + effDur > endMins) {
+    return {
+      ok: false,
+      status: 409,
+      error: `Slot ${time} (${effDur} mins) falls outside ${prov.name}'s working hours (${avail.hours || '10:00 AM – 06:00 PM'}).`,
+    };
+  }
+  if (Array.isArray(avail.customSlots) && avail.customSlots.length > 0) {
+    const allowedMins = avail.customSlots.map((t) => parseTimeToMins(t)).filter((m) => m !== null);
+    if (!allowedMins.includes(slotStart)) {
+      return { ok: false, status: 409, error: `Slot ${time} is not in ${prov.name}'s configured bookable slots.` };
+    }
+  }
+
+  const dayBookings = db.bookings.filter(
+    (b) =>
+      (!excludeBookingId || (b.id !== excludeBookingId && b.bookingId !== excludeBookingId)) &&
+      b.providerId === prov.id &&
+      b.date === date &&
+      ['Confirmed', 'In Progress', 'Awaiting Provider Response', 'Rescheduled'].includes(b.bookingStatus)
+  );
+  if (dayBookings.length >= maxDaily) {
+    return { ok: false, status: 409, error: `${prov.name} has reached the maximum daily booking limit (${maxDaily}) for ${date}.` };
+  }
+  const conflict = dayBookings.find((b) => {
+    const bStart = parseTimeToMins(b.time);
+    if (bStart === null) return b.time === time;
+    const bDur = Math.max(15, Number(b.durationMins) || Number(avail.slotMins) || 45);
+    return slotStart < bStart + bDur + bufferMins && bStart < slotStart + effDur + bufferMins;
+  });
+  if (conflict) {
+    return {
+      ok: false,
+      status: 409,
+      error: `Slot ${time} on ${date} overlaps with an existing booking (${conflict.time}) or buffer window. Please pick another slot.`,
+    };
+  }
+  return { ok: true };
 }
 
 function resolveCommissionPct(categoryName, serviceId) {
@@ -1562,7 +1803,14 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, enriched);
     }
     if (req.method === 'GET' && p === '/api/v1/public/providers') {
-      const safeProviders = db.providers
+      const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
+      const category = String(url.searchParams.get('category') || '').trim();
+      const expertise = String(url.searchParams.get('expertise') || '').trim();
+      const locality = String(url.searchParams.get('locality') || '').trim();
+      const deliveryMode = String(url.searchParams.get('deliveryMode') || '').trim();
+      const publishedRevs = db.reviews.filter((r) => r.status !== 'Hidden');
+
+      let safeProviders = db.providers
         .filter((x) => x.verificationStatus === 'Approved' && x.accountStatus === 'Active')
         .map(({ documentsSubmitted, verificationDocuments, bankAccountMasked, passwordHash, ...pub }) => {
           const provServices = db.services.filter((s) => s.providerId === pub.id && s.approvalStatus === 'Approved' && s.published);
@@ -1574,9 +1822,68 @@ const server = http.createServer(async (req, res) => {
           const startingPrice = allPrices.length
             ? Math.min(...allPrices)
             : (Number(pub.servicePrice) > 0 ? Number(pub.servicePrice) : 1500);
-          return { ...pub, startingPrice };
+          const provRevs = publishedRevs.filter((r) => r.providerId === pub.id);
+          const avgRating = provRevs.length > 0
+            ? Number((provRevs.reduce((acc, r) => acc + (Number(r.rating) || 0), 0) / provRevs.length).toFixed(1))
+            : Number(pub.rating || 4.8);
+          const deliveryModes = Array.from(
+            new Set(provServices.flatMap((s) => (Array.isArray(s.deliveryModes) ? s.deliveryModes : [])))
+          );
+          return {
+            ...pub,
+            rating: avgRating,
+            reviewsCount: Math.max(Number(pub.reviewsCount) || 0, provRevs.length),
+            startingPrice,
+            deliveryModes: deliveryModes.length > 0 ? deliveryModes : ['Online', 'At Provider Location'],
+            servicesCount: provServices.length,
+          };
         });
+
+      if (category && category !== 'All') {
+        safeProviders = safeProviders.filter((pr) => String(pr.category || '').toLowerCase() === category.toLowerCase());
+      }
+      if (expertise && expertise !== 'All') {
+        safeProviders = safeProviders.filter((pr) => String(pr.expertiseArea || '').toLowerCase() === expertise.toLowerCase());
+      }
+      if (locality && locality !== 'All') {
+        safeProviders = safeProviders.filter((pr) =>
+          Array.isArray(pr.serviceableLocalities) && pr.serviceableLocalities.some((l) => l.toLowerCase() === locality.toLowerCase())
+        );
+      }
+      if (deliveryMode && deliveryMode !== 'All') {
+        safeProviders = safeProviders.filter((pr) => pr.deliveryModes.includes(deliveryMode));
+      }
+      if (q) {
+        safeProviders = safeProviders.filter((pr) =>
+          `${pr.name} ${pr.title || ''} ${pr.category || ''} ${pr.expertiseArea || ''} ${pr.qualifications || ''} ${pr.bio || ''}`.toLowerCase().includes(q)
+        );
+      }
       return sendJson(res, 200, safeProviders);
+    }
+
+    // Live Public Expert Profile Detail (eligible Approved & Active experts only)
+    const pubProvDetailMatch = p.match(/^\/api\/v1\/public\/providers\/([^/]+)$/);
+    if (req.method === 'GET' && pubProvDetailMatch && pubProvDetailMatch[1] !== 'compare') {
+      const prov = db.providers.find(
+        (x) => x.id === pubProvDetailMatch[1] && x.verificationStatus === 'Approved' && x.accountStatus === 'Active'
+      );
+      if (!prov) return sendJson(res, 404, { error: 'Eligible expert not found.' });
+      const { documentsSubmitted, verificationDocuments, bankAccountMasked, passwordHash, ...pub } = prov;
+      const provServices = db.services.filter((s) => s.providerId === prov.id && s.approvalStatus === 'Approved' && s.published);
+      const provReviews = db.reviews.filter((r) => r.providerId === prov.id && r.status !== 'Hidden');
+      const prices = provServices.map((s) => Number(s.customerPrice || s.providerPrice) || 0).filter((n) => n > 0);
+      const avgRating = provReviews.length > 0
+        ? Number((provReviews.reduce((acc, r) => acc + (Number(r.rating) || 0), 0) / provReviews.length).toFixed(1))
+        : Number(pub.rating || 4.8);
+      return sendJson(res, 200, {
+        ...pub,
+        rating: avgRating,
+        reviewsCount: Math.max(Number(pub.reviewsCount) || 0, provReviews.length),
+        startingPrice: prices.length ? Math.min(...prices) : (Number(pub.servicePrice) || 1500),
+        deliveryModes: Array.from(new Set(provServices.flatMap((s) => (Array.isArray(s.deliveryModes) ? s.deliveryModes : [])))),
+        services: provServices,
+        reviews: provReviews,
+      });
     }
 
     // --- COMPARE EXPERTS API (Up to 4 Approved Experts, Live Services & Availability, No Private Docs) ---
@@ -1664,47 +1971,31 @@ const server = http.createServer(async (req, res) => {
       if (prov.verificationStatus !== 'Approved' || prov.accountStatus !== 'Active') {
         return sendJson(res, 403, { error: 'Expert is not approved and active for public bookings.' });
       }
-      const dates = ['11 Dec 2026', '12 Dec 2026', '13 Dec 2026', '14 Dec 2026'];
-      const times = ['10:00 AM', '11:30 AM', '02:00 PM', '03:00 PM', '04:30 PM', '06:00 PM'];
-      const blockedRaw = String(prov.availability?.blockedDates || '').toLowerCase();
-      const slotsByDate = dates.map((d) => {
-        const isBlockedDate = blockedRaw && blockedRaw !== 'none' && blockedRaw.includes(d.toLowerCase());
-        return {
-          date: d,
-          blocked: isBlockedDate || Boolean(prov.availability?.temporarilyUnavailable),
-          slots: times.map((t) => {
-            const conflict = db.bookings.find(
-              (b) =>
-                b.providerId === prov.id &&
-                b.date === d &&
-                b.time === t &&
-                ['Confirmed', 'In Progress'].includes(b.bookingStatus)
-            );
-            return {
-              time: t,
-              available: !isBlockedDate && !prov.availability?.temporarilyUnavailable && !conflict,
-              booked: Boolean(conflict),
-            };
-          }),
-        };
-      });
-      return sendJson(res, 200, {
-        providerId: prov.id,
-        providerName: prov.name,
-        workingDays: prov.availability?.workingDays || 'Mon–Sat',
-        hours: prov.availability?.hours || '10:00 AM – 06:00 PM',
-        rescheduleCutoffHours: 4,
-        standardRescheduleFee: 0,
-        lateRescheduleFee: 150,
-        dates: slotsByDate,
-      });
+      const requestedTz = String(url.searchParams.get('timezone') || '').trim();
+      if (requestedTz && !isValidTimeZone(requestedTz)) {
+        return sendJson(res, 400, { error: `Invalid timezone "${requestedTz}".` });
+      }
+      const serviceId = String(url.searchParams.get('serviceId') || '').trim();
+      const matchedSrv = serviceId ? db.services.find((s) => s.id === serviceId) : null;
+      const durationMins = Number(url.searchParams.get('durationMins') || matchedSrv?.durationMins || prov.availability?.slotMins || 45);
+      return sendJson(res, 200, buildProviderAvailabilitySlots(prov, durationMins));
     }
     if (req.method === 'GET' && p === '/api/v1/public/services') {
+      const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
+      const category = String(url.searchParams.get('category') || '').trim();
+      const expertise = String(url.searchParams.get('expertise') || '').trim();
+      const deliveryMode = String(url.searchParams.get('deliveryMode') || '').trim();
+      const pricingModel = String(url.searchParams.get('pricingModel') || '').trim();
+      const providerId = String(url.searchParams.get('providerId') || '').trim();
+      const minRating = Number(url.searchParams.get('minRating') || 0);
+      const maxPrice = Number(url.searchParams.get('maxPrice') || 0);
+      const sort = String(url.searchParams.get('sort') || 'relevance').trim();
+
       const approvedProvIds = new Set(
         db.providers.filter((x) => x.verificationStatus === 'Approved' && x.accountStatus === 'Active').map((x) => x.id)
       );
       const publishedRevs = db.reviews.filter((r) => r.status !== 'Hidden');
-      const enriched = db.services
+      let enriched = db.services
         .filter((s) => s.approvalStatus === 'Approved' && s.published && approvedProvIds.has(s.providerId))
         .map((s) => {
           const prov = db.providers.find((pr) => pr.id === s.providerId);
@@ -1729,7 +2020,75 @@ const server = http.createServer(async (req, res) => {
             reviewsCount,
           };
         });
+
+      if (providerId) {
+        enriched = enriched.filter((s) => s.providerId === providerId);
+      }
+      if (category && category !== 'All') {
+        enriched = enriched.filter((s) => String(s.category || '').toLowerCase() === category.toLowerCase());
+      }
+      if (expertise && expertise !== 'All') {
+        enriched = enriched.filter((s) => String(s.expertiseArea || '').toLowerCase() === expertise.toLowerCase());
+      }
+      if (deliveryMode && deliveryMode !== 'All') {
+        enriched = enriched.filter((s) => Array.isArray(s.deliveryModes) && s.deliveryModes.includes(deliveryMode));
+      }
+      if (pricingModel && pricingModel !== 'All') {
+        enriched = enriched.filter((s) => String(s.pricingModel || '').toLowerCase() === pricingModel.toLowerCase());
+      }
+      if (minRating > 0) {
+        enriched = enriched.filter((s) => Number(s.rating || 0) >= minRating);
+      }
+      if (maxPrice > 0) {
+        enriched = enriched.filter((s) => (Number(s.customerPrice || s.providerPrice) || 0) <= maxPrice);
+      }
+      if (q) {
+        enriched = enriched.filter((s) =>
+          `${s.name} ${s.category || ''} ${s.expertiseArea || ''} ${s.providerName || ''} ${s.description || ''}`.toLowerCase().includes(q)
+        );
+      }
+
+      if (sort === 'price-asc') {
+        enriched.sort((a, b) => (Number(a.customerPrice || a.providerPrice) || 0) - (Number(b.customerPrice || b.providerPrice) || 0));
+      } else if (sort === 'price-desc') {
+        enriched.sort((a, b) => (Number(b.customerPrice || b.providerPrice) || 0) - (Number(a.customerPrice || a.providerPrice) || 0));
+      } else if (sort === 'rating') {
+        enriched.sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0));
+      }
+
       return sendJson(res, 200, enriched);
+    }
+
+    // Live Public Service Detail (published & approved services from eligible experts only)
+    const pubSrvDetailMatch = p.match(/^\/api\/v1\/public\/services\/([^/]+)$/);
+    if (req.method === 'GET' && pubSrvDetailMatch) {
+      const srv = db.services.find((s) => s.id === pubSrvDetailMatch[1] && s.approvalStatus === 'Approved' && s.published);
+      if (!srv) return sendJson(res, 404, { error: 'Published service not found.' });
+      const prov = db.providers.find(
+        (x) => x.id === srv.providerId && x.verificationStatus === 'Approved' && x.accountStatus === 'Active'
+      );
+      if (!prov) return sendJson(res, 404, { error: 'Expert for this service is not currently active.' });
+      const { documentsSubmitted, verificationDocuments, bankAccountMasked, passwordHash, ...pubProv } = prov;
+      const publishedRevs = db.reviews.filter((r) => r.status !== 'Hidden');
+      const srvRevs = publishedRevs.filter(
+        (r) =>
+          (r.serviceId && r.serviceId === srv.id) ||
+          (r.providerId === srv.providerId && r.serviceName && r.serviceName.toLowerCase() === String(srv.name || '').toLowerCase())
+      );
+      const provRevs = publishedRevs.filter((r) => r.providerId === srv.providerId);
+      const avgRating = srvRevs.length > 0
+        ? Number((srvRevs.reduce((acc, r) => acc + (Number(r.rating) || 0), 0) / srvRevs.length).toFixed(1))
+        : provRevs.length > 0
+          ? Number((provRevs.reduce((acc, r) => acc + (Number(r.rating) || 0), 0) / provRevs.length).toFixed(1))
+          : Number(prov.rating || 4.9);
+      return sendJson(res, 200, {
+        ...srv,
+        rating: avgRating,
+        averageRating: avgRating,
+        reviewsCount: srvRevs.length > 0 ? srvRevs.length : Number(prov.reviewsCount || provRevs.length || 0),
+        expert: pubProv,
+        reviews: srvRevs.length > 0 ? srvRevs : provRevs,
+      });
     }
 
     if (req.method === 'GET' && p === '/api/v1/state') {
@@ -2133,8 +2492,41 @@ const server = http.createServer(async (req, res) => {
       const body = await parseBody(req);
       const prov = db.providers.find((x) => x.id === prvAvailMatch[1]);
       if (!prov) return sendJson(res, 404, { error: 'Provider not found' });
-      prov.availability = { ...prov.availability, ...body };
-      appendAudit(prov.name, 'Expert', 'Updated Availability', prov.code, 'Previous Schedule', `${prov.availability.workingDays} ${prov.availability.hours}`, 'Availability synced');
+
+      if (body.timezone !== undefined && !isValidTimeZone(String(body.timezone))) {
+        return sendJson(res, 400, { error: `Invalid timezone "${body.timezone}". Use a valid IANA timezone like "Asia/Kolkata".` });
+      }
+      if (body.hours !== undefined) {
+        const parsedH = parseWorkingHours(body.hours);
+        if (!parsedH.valid) {
+          return sendJson(res, 400, { error: 'Invalid working hours. Use format like "10:00 AM – 06:30 PM" with end time after start time.' });
+        }
+      }
+      if (body.slotMins !== undefined && (Number(body.slotMins) < 15 || Number(body.slotMins) > 240)) {
+        return sendJson(res, 400, { error: 'Slot duration must be between 15 and 240 minutes.' });
+      }
+      if (body.bufferMins !== undefined && (Number(body.bufferMins) < 0 || Number(body.bufferMins) > 120)) {
+        return sendJson(res, 400, { error: 'Buffer duration must be between 0 and 120 minutes.' });
+      }
+      let normalizedCustomSlots = prov.availability?.customSlots;
+      if (body.customSlots !== undefined) {
+        const rawList = Array.isArray(body.customSlots)
+          ? body.customSlots
+          : String(body.customSlots || '').split(',').map((s) => s.trim()).filter(Boolean);
+        const invalidSlot = rawList.find((t) => parseTimeToMins(t) === null);
+        if (invalidSlot) {
+          return sendJson(res, 400, { error: `Invalid custom slot "${invalidSlot}". Use format like "10:00 AM".` });
+        }
+        normalizedCustomSlots = rawList;
+      }
+
+      prov.availability = {
+        ...prov.availability,
+        ...body,
+        timezone: body.timezone ? String(body.timezone).trim() : (prov.availability?.timezone || 'Asia/Kolkata'),
+        ...(normalizedCustomSlots !== undefined ? { customSlots: normalizedCustomSlots } : {}),
+      };
+      appendAudit(prov.name, 'Expert', 'Updated Availability', prov.code, 'Previous Schedule', `${prov.availability.workingDays} ${prov.availability.hours} (${prov.availability.timezone})`, 'Availability synced');
       saveDb();
       return sendJson(res, 200, prov);
     }
@@ -2149,24 +2541,28 @@ const server = http.createServer(async (req, res) => {
       if (!prov || prov.verificationStatus !== 'Approved' || prov.accountStatus !== 'Active') {
         return sendJson(res, 403, { error: 'Bookings are only permitted with Approved and Active experts.' });
       }
+      let matchedService = null;
       if (body.serviceId) {
-        const srv = db.services.find((s) => s.id === body.serviceId);
-        if (srv && (srv.approvalStatus !== 'Approved' || !srv.published)) {
+        matchedService = db.services.find((s) => s.id === body.serviceId);
+        if (matchedService && (matchedService.approvalStatus !== 'Approved' || !matchedService.published)) {
           return sendJson(res, 403, { error: 'Selected service is not published or approved for booking.' });
         }
       }
       const isQuote = body.bookingModel === 'Quotation Request';
-      if (!isQuote) {
-        const conflict = db.bookings.find(
-          (b) =>
-            b.providerId === body.providerId &&
-            b.date === body.date &&
-            b.time === body.time &&
-            ['Confirmed', 'In Progress'].includes(b.bookingStatus)
-        );
-        if (conflict) {
-          return sendJson(res, 409, { error: 'Slot already booked (double-booking prevented by backend).' });
+      const isInstant = body.bookingModel === 'Instant Request';
+      const effectiveDuration = Number(body.durationMins || matchedService?.durationMins || prov.availability?.slotMins || 45);
+      if (!isQuote && !isInstant) {
+        const check = validateBookingAvailability(prov, {
+          date: body.date,
+          time: body.time,
+          durationMins: effectiveDuration,
+          timezone: body.timezone,
+        });
+        if (!check.ok) {
+          return sendJson(res, check.status || 409, { error: check.error });
         }
+      } else if (!isQuote && prov.availability?.temporarilyUnavailable) {
+        return sendJson(res, 409, { error: `${prov.name} is temporarily unavailable for bookings.` });
       }
       const total = Number(body.totalAmount) || 2000;
       const commPct = resolveCommissionPct(body.category || 'Legal Services', body.serviceId);
@@ -2273,25 +2669,26 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'Selected date and time is identical to your current booking.' });
       }
 
-      // Check expert blocked dates / unavailability
-      const prov = db.providers.find((x) => x.id === bk.providerId);
-      if (prov?.availability?.temporarilyUnavailable) {
-        return sendJson(res, 409, { error: 'Expert is currently marked temporarily unavailable.' });
+      if (Array.isArray(bk.rescheduleHistory) && bk.rescheduleHistory.length >= 3) {
+        return sendJson(res, 400, {
+          error: 'Maximum reschedule limit reached (up to 3 reschedules per booking under platform policy).',
+        });
       }
 
-      // Concurrency / double-booking guard against other active bookings for the same expert
-      const conflict = db.bookings.find(
-        (other) =>
-          other.id !== bk.id &&
-          other.providerId === bk.providerId &&
-          other.date === newDate &&
-          other.time === newTime &&
-          ['Confirmed', 'In Progress'].includes(other.bookingStatus)
-      );
-      if (conflict) {
-        return sendJson(res, 409, {
-          error: `The slot ${newDate} at ${newTime} is already booked. Please choose another available time.`,
-        });
+      // Validate replacement slot against expert's live availability, working hours, duration, blocked dates & overlaps
+      const prov = db.providers.find((x) => x.id === bk.providerId);
+      if (!prov || prov.verificationStatus !== 'Approved' || prov.accountStatus !== 'Active') {
+        return sendJson(res, 409, { error: 'Expert is not currently active for rescheduling.' });
+      }
+      const slotCheck = validateBookingAvailability(prov, {
+        date: newDate,
+        time: newTime,
+        durationMins: Number(bk.durationMins) || 45,
+        timezone: body.timezone,
+        excludeBookingId: bk.id,
+      });
+      if (!slotCheck.ok) {
+        return sendJson(res, slotCheck.status || 409, { error: slotCheck.error });
       }
 
       // Preserve original schedule on first reschedule & record full audit history
@@ -2360,6 +2757,105 @@ const server = http.createServer(async (req, res) => {
       );
       saveDb();
       return sendJson(res, 200, bk);
+    }
+
+    // --- POLICY-ENFORCED CANCELLATION API (Eligibility, Cutoff/Fee Policy, Refund & Wallet Reversal, History Preservation) ---
+    const bkCancelMatch = p.match(/^\/api\/v1\/bookings\/([^/]+)\/cancel$/);
+    if (req.method === 'PATCH' && bkCancelMatch) {
+      if (!authUser) {
+        return sendJson(res, 401, { error: 'JWT authentication required to cancel a booking. Please sign in.' });
+      }
+      const body = await parseBody(req);
+      const bk = db.bookings.find((b) => b.id === bkCancelMatch[1] || b.bookingId === bkCancelMatch[1]);
+      if (!bk) return sendJson(res, 404, { error: 'Booking not found.' });
+
+      const eligibleForCancel = ['Requested', 'Awaiting Provider Response', 'Confirmed', 'Rescheduled'];
+      if (!eligibleForCancel.includes(bk.bookingStatus)) {
+        return sendJson(res, 409, {
+          error: `Booking in "${bk.bookingStatus}" status cannot be cancelled under platform policy.`,
+        });
+      }
+
+      const prevStatus = bk.bookingStatus;
+      const isLateCancel = Boolean(body.lateCancellation || bk.cancellationCutoffPassed);
+      const totalPaid = bk.paymentStatus === 'Collected' ? (Number(bk.totalAmount) || 0) : 0;
+      const cancellationFee = isLateCancel && totalPaid > 0 ? Math.round(totalPaid * 0.2) : 0;
+      const refundAmount = Math.max(0, totalPaid - cancellationFee);
+      const reason = String(body.reason || 'Cancelled by customer under platform policy').trim();
+      const actor = String(body.actor || authUser?.name || bk.customerName);
+      const role = String(body.role || authUser?.role || 'Customer');
+
+      bk.bookingStatus = 'Cancelled';
+      bk.cancellationFee = cancellationFee;
+      bk.refundAmount = refundAmount;
+      bk.cancelledAt = new Date().toISOString();
+      bk.cancellationReason = reason;
+      if (totalPaid > 0) {
+        bk.paymentStatus = cancellationFee > 0 ? 'Partially Refunded' : 'Refunded';
+      }
+
+      if (!Array.isArray(bk.statusHistory)) bk.statusHistory = [];
+      bk.statusHistory.push({
+        date: new Date().toLocaleString('en-IN', { hour12: true }),
+        status: 'Cancelled',
+        note: totalPaid > 0
+          ? `${reason}. ${isLateCancel ? `Late cancellation fee ₹${cancellationFee}; refund ₹${refundAmount}.` : `Free cancellation window — full refund ₹${refundAmount}.`}`
+          : `${reason}.`,
+      });
+
+      // Reverse expert wallet & admin commission if payment was settled, and record refund
+      let createdRefund = null;
+      if (totalPaid > 0) {
+        const prov = db.providers.find((x) => x.id === bk.providerId);
+        if (bk.settled && prov) {
+          const revExpert = Math.min(Number(prov.walletBalance) || 0, Number(bk.expertNet) || 0);
+          prov.walletBalance = Math.max(0, (Number(prov.walletBalance) || 0) - revExpert);
+          prov.pendingPayout = prov.walletBalance;
+          prov.totalEarnings = Math.max(0, (Number(prov.totalEarnings) || 0) - revExpert);
+          if (db.adminWallet) {
+            const revComm = Math.min(Number(db.adminWallet.balance) || 0, Number(bk.commissionAmount) || 0);
+            db.adminWallet.balance = Math.max(0, (Number(db.adminWallet.balance) || 0) - revComm);
+            db.adminWallet.totalCommission = Math.max(0, (Number(db.adminWallet.totalCommission) || 0) - revComm);
+          }
+          bk.settled = false;
+        }
+        createdRefund = {
+          id: `ref-${Date.now()}`,
+          refundId: `RFD-CHN-${Math.floor(1000 + Math.random() * 8999)}`,
+          bookingId: bk.bookingId,
+          txnId: bk.txnRef || `TXN-${bk.bookingId}`,
+          customerName: bk.customerName,
+          amount: refundAmount,
+          reason,
+          status: 'Processed',
+          createdAt: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+        };
+        db.refunds.unshift(createdRefund);
+      }
+
+      // Dual notifications to Customer & Expert
+      db.notifications.unshift({
+        id: `ntf-can-c-${Date.now()}`,
+        audience: 'customer',
+        title: `Booking Cancelled: ${bk.bookingId}`,
+        message: totalPaid > 0
+          ? `${bk.serviceName} cancelled. Refund of ₹${refundAmount.toLocaleString('en-IN')} initiated${createdRefund ? ` (${createdRefund.refundId})` : ''}.`
+          : `${bk.serviceName} cancelled under platform policy.`,
+        time: 'Just now',
+        read: false,
+      });
+      db.notifications.unshift({
+        id: `ntf-can-p-${Date.now()}`,
+        audience: 'provider',
+        title: `Booking Cancelled: ${bk.bookingId}`,
+        message: `${bk.customerName} cancelled ${bk.serviceName} (${bk.date} • ${bk.time}). Slot is now open again.`,
+        time: 'Just now',
+        read: false,
+      });
+
+      appendAudit(actor, role, 'Cancelled Booking', bk.bookingId, prevStatus, `Cancelled (Refund ₹${refundAmount})`, reason);
+      saveDb();
+      return sendJson(res, 200, { ...bk, refundId: createdRefund?.refundId });
     }
 
     // Update Booking / Quote / Session Lifecycle (Expertise App, Customer App, or Admin Panel)

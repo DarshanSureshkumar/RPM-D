@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { COLORS, FONTS, RADIUS } from '../theme';
 import { AppIcon } from './AppIcon';
+import { apiFetch } from '../services/apiClient';
 import {
   BookingModel,
   DeliveryMode,
@@ -33,7 +34,29 @@ interface Props {
   recipients?: SavedRecipient[];
   existingBookings: CustomerBooking[];
   onClose: () => void;
-  onCreated: (booking: CustomerBooking) => void;
+  onCreated: (booking: CustomerBooking) => Promise<void> | void;
+}
+
+interface LiveSlotItem {
+  time: string;
+  endTime?: string;
+  available: boolean;
+  booked?: boolean;
+  reason?: string;
+}
+
+interface LiveSlotsPayload {
+  timezone: string;
+  workingDays: string;
+  hours: string;
+  serviceDurationMins: number;
+  temporarilyUnavailable?: boolean;
+  dates: Array<{
+    date: string;
+    blocked: boolean;
+    blockedReason?: string;
+    slots: LiveSlotItem[];
+  }>;
 }
 
 export function BookingCheckoutModal({
@@ -57,22 +80,54 @@ export function BookingCheckoutModal({
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'Card' | 'NetBanking' | 'Wallet'>('UPI');
   const [paymentError, setPaymentError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [liveSlots, setLiveSlots] = useState<LiveSlotsPayload | null>(null);
+  const [slotsLoading, setSlotsLoading] = useState(false);
   const [createdBooking, setCreatedBooking] = useState<CustomerBooking | null>(null);
 
   useEffect(() => {
     if (!service) return;
+    let active = true;
     setStep(1);
     setBookingForId('self');
     setBookingModel(service.bookingModels[0] || 'Scheduled Appointment');
     setDeliveryMode(service.deliveryModes[0] || 'Online');
-    setSelectedDate(service.availableDates[0] || '10 Dec 2026');
-    setSelectedSlot(service.availableSlots[0] || '10:30 AM');
+    setSelectedDate('');
+    setSelectedSlot('');
     setSelectedAddrId(addresses.find((a) => a.isDefault)?.id || addresses[0]?.id || '');
     setRequirementText('');
     setCouponInput('');
     setAppliedCoupon(null);
     setPaymentError('');
     setCreatedBooking(null);
+    setSlotsLoading(true);
+
+    apiFetch<LiveSlotsPayload>(
+      `/api/v1/providers/${service.expertId}/slots?serviceId=${encodeURIComponent(service.id)}&durationMins=${service.durationMins || 45}`
+    )
+      .then((res) => {
+        if (!active || !res?.dates) return;
+        setLiveSlots(res);
+        const firstOpenDate = res.dates.find((d) => !d.blocked && d.slots.some((s) => s.available)) || res.dates[0];
+        if (firstOpenDate) {
+          setSelectedDate(firstOpenDate.date);
+          const firstOpenSlot = firstOpenDate.slots.find((s) => s.available);
+          setSelectedSlot(firstOpenSlot ? firstOpenSlot.time : '');
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setLiveSlots(null);
+        setSelectedDate(service.availableDates[0] || '11 Dec 2026');
+        setSelectedSlot(service.availableSlots[0] || '10:00 AM');
+      })
+      .finally(() => {
+        if (active) setSlotsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
   }, [service, addresses]);
 
   if (!service) return null;
@@ -114,24 +169,27 @@ export function BookingCheckoutModal({
       Alert.alert('Describe Requirement', 'Please enter at least 10 characters describing your requirement for a quote.');
       return;
     }
-    // Concurrency / double-booking guard
-    if (!isQuote) {
-      const conflict = existingBookings.some(
-        (b) =>
-          b.expertId === service.expertId &&
-          b.date === selectedDate &&
-          b.time === selectedSlot &&
-          ['Confirmed', 'In Progress'].includes(b.bookingStatus)
-      );
-      if (conflict) {
-        Alert.alert('Slot Unavailable', 'This time slot is already booked. Please pick another slot.');
+    // Live availability & slot check
+    if (!isQuote && bookingModel !== 'Instant Request') {
+      if (!selectedDate || !selectedSlot) {
+        Alert.alert('Select Valid Slot', 'Please select an available date and open time slot.');
+        return;
+      }
+      const activeDay = liveSlots?.dates.find((d) => d.date === selectedDate);
+      if (activeDay?.blocked) {
+        Alert.alert('Date Unavailable', `${selectedDate} is unavailable (${activeDay.blockedReason || 'Blocked'}).`);
+        return;
+      }
+      const chosenSlotObj = activeDay?.slots.find((s) => s.time === selectedSlot);
+      if (chosenSlotObj && !chosenSlotObj.available) {
+        Alert.alert('Slot Unavailable', chosenSlotObj.reason || 'This time slot is already booked.');
         return;
       }
     }
     setStep(2);
   };
 
-  const handleFinalize = (simulateFail = false) => {
+  const handleFinalize = async (simulateFail = false) => {
     setPaymentError('');
     if (!isQuote && simulateFail) {
       setPaymentError('Simulated gateway failure. No duplicate charge occurred. You may retry safely.');
@@ -166,7 +224,7 @@ export function BookingCheckoutModal({
       expertName: service.expertName,
       bookingModel,
       deliveryMode,
-      date: selectedDate,
+      date: selectedDate || '11 Dec 2026',
       time: isQuote ? 'TBD after quote acceptance' : bookingModel === 'Instant Request' ? 'Immediate (Within 30m)' : selectedSlot,
       durationMins: service.durationMins,
       locationOrMeeting,
@@ -180,7 +238,7 @@ export function BookingCheckoutModal({
       cancellationPolicy: service.cancellationPolicy,
       statusHistory: [
         {
-          date: '09 Dec 2026, Just now',
+          date: 'Just now',
           status: isQuote ? 'Requested (Quotation)' : 'Confirmed',
           note: isQuote
             ? 'Requirement sent to provider. Not a confirmed booking until quote is accepted.'
@@ -189,9 +247,16 @@ export function BookingCheckoutModal({
       ],
     };
 
-    onCreated(newBooking);
-    setCreatedBooking(newBooking);
-    setStep(3);
+    setSubmitting(true);
+    try {
+      await onCreated(newBooking);
+      setCreatedBooking(newBooking);
+      setStep(3);
+    } catch (err) {
+      setPaymentError(err instanceof Error ? err.message : 'Selected slot is no longer available. Please choose another slot.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -295,32 +360,65 @@ export function BookingCheckoutModal({
                       </>
                     )}
 
-                    <Text style={styles.label}>3. Select Date</Text>
-                    <View style={styles.wrap}>
-                      {service.availableDates.map((d) => (
-                        <TouchableOpacity
-                          key={d}
-                          onPress={() => setSelectedDate(d)}
-                          style={[styles.chip, selectedDate === d && styles.chipActive]}
-                        >
-                          <Text style={[styles.chipText, selectedDate === d && styles.chipTextActive]}>{d}</Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
+                    <Text style={styles.label}>
+                      3. Select Date {liveSlots ? `(${liveSlots.timezone} • ${liveSlots.serviceDurationMins}m)` : ''}
+                    </Text>
+                    {slotsLoading ? (
+                      <Text style={styles.meta}>Loading live availability...</Text>
+                    ) : (
+                      <View style={styles.wrap}>
+                        {(liveSlots?.dates || service.availableDates.map((d) => ({ date: d, blocked: false, blockedReason: '', slots: [] }))).map((dayObj) => (
+                          <TouchableOpacity
+                            key={dayObj.date}
+                            disabled={dayObj.blocked}
+                            onPress={() => {
+                              setSelectedDate(dayObj.date);
+                              const firstOpen = dayObj.slots.find((s) => s.available);
+                              setSelectedSlot(firstOpen ? firstOpen.time : '');
+                            }}
+                            style={[
+                              styles.chip,
+                              selectedDate === dayObj.date && styles.chipActive,
+                              dayObj.blocked && { opacity: 0.45 },
+                            ]}
+                          >
+                            <Text style={[styles.chipText, selectedDate === dayObj.date && styles.chipTextActive]}>
+                              {dayObj.date}{dayObj.blocked ? ` (${dayObj.blockedReason || 'Unavailable'})` : ''}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    )}
 
                     {bookingModel !== 'Instant Request' && (
                       <>
-                        <Text style={styles.label}>4. Select Time Slot</Text>
+                        <Text style={styles.label}>4. Select Valid Time Slot</Text>
                         <View style={styles.wrap}>
-                          {service.availableSlots.map((s) => (
-                            <TouchableOpacity
-                              key={s}
-                              onPress={() => setSelectedSlot(s)}
-                              style={[styles.chip, selectedSlot === s && styles.chipActive]}
-                            >
-                              <Text style={[styles.chipText, selectedSlot === s && styles.chipTextActive]}>{s}</Text>
-                            </TouchableOpacity>
-                          ))}
+                          {(() => {
+                            const activeDay = liveSlots?.dates.find((d) => d.date === selectedDate);
+                            const slotList: LiveSlotItem[] = activeDay
+                              ? activeDay.slots
+                              : service.availableSlots.map((t) => ({ time: t, available: true }));
+                            if (slotList.length === 0) {
+                              return <Text style={styles.meta}>No valid slots available on this date.</Text>;
+                            }
+                            return slotList.map((s) => (
+                              <TouchableOpacity
+                                key={s.time}
+                                disabled={!s.available}
+                                onPress={() => setSelectedSlot(s.time)}
+                                style={[
+                                  styles.chip,
+                                  selectedSlot === s.time && s.available && styles.chipActive,
+                                  !s.available && { opacity: 0.4 },
+                                ]}
+                              >
+                                <Text style={[styles.chipText, selectedSlot === s.time && s.available && styles.chipTextActive]}>
+                                  {s.time}{s.booked ? ' (Booked)' : !s.available ? ' (Closed)' : ''}
+                                </Text>
+                              </TouchableOpacity>
+                            ));
+                          })()}
                         </View>
                       </>
                     )}
@@ -470,9 +568,17 @@ export function BookingCheckoutModal({
                   <TouchableOpacity style={styles.secondaryBtn} onPress={() => setStep(1)}>
                     <Text style={styles.secondaryBtnText}>Back</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity style={[styles.primaryBtn, { flex: 2, marginTop: 0 }]} onPress={() => handleFinalize(false)}>
+                  <TouchableOpacity
+                    style={[styles.primaryBtn, { flex: 2, marginTop: 0 }, submitting && { opacity: 0.6 }]}
+                    disabled={submitting}
+                    onPress={() => handleFinalize(false)}
+                  >
                     <Text style={styles.primaryBtnText}>
-                      {isQuote ? 'Submit Quotation Request' : `Pay ₹${totalPayable} & Confirm`}
+                      {submitting
+                        ? 'Verifying Availability...'
+                        : isQuote
+                          ? 'Submit Quotation Request'
+                          : `Pay ₹${totalPayable} & Confirm`}
                     </Text>
                   </TouchableOpacity>
                 </View>

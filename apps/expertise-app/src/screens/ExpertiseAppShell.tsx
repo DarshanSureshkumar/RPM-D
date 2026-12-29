@@ -183,12 +183,14 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
 
   // Availability form
   const [availDraft, setAvailDraft] = useState({
+    timezone: 'Asia/Kolkata',
     workingDays: 'Mon–Sat',
     hours: '10:00 AM – 06:30 PM',
     slotMins: '45',
     bufferMins: '15',
     maxDailyBookings: '8',
     blockedDates: '15 Dec 2026',
+    customSlots: '',
     onlineEnabled: true,
     inPersonEnabled: true,
     temporarilyUnavailable: false,
@@ -217,6 +219,8 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
     supportHours: 'Mon – Sat, 9:00 AM – 8:00 PM IST',
   });
 
+  const availLoadedRef = useRef(false);
+
   const fetchState = useCallback(async () => {
     try {
       setSyncError('');
@@ -229,14 +233,17 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
         setAboutInfo((prev) => ({ ...prev, ...about }));
       }
       const me = data.providers.find((p) => p.id === session.providerId) || data.providers[0];
-      if (me?.availability) {
+      if (me?.availability && !availLoadedRef.current) {
+        availLoadedRef.current = true;
         setAvailDraft({
+          timezone: me.availability.timezone || 'Asia/Kolkata',
           workingDays: me.availability.workingDays || 'Mon–Sat',
           hours: me.availability.hours || '10:00 AM – 06:30 PM',
           slotMins: String(me.availability.slotMins || 45),
           bufferMins: String(me.availability.bufferMins || 15),
           maxDailyBookings: String(me.availability.maxDailyBookings || 8),
           blockedDates: me.availability.blockedDates || 'None',
+          customSlots: Array.isArray(me.availability.customSlots) ? me.availability.customSlots.join(', ') : '',
           onlineEnabled: !!me.availability.onlineEnabled,
           inPersonEnabled: !!me.availability.inPersonEnabled,
           temporarilyUnavailable: !!me.availability.temporarilyUnavailable,
@@ -251,6 +258,8 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
 
   useEffect(() => {
     fetchState();
+    const timer = setInterval(fetchState, 5000);
+    return () => clearInterval(timer);
   }, [fetchState]);
 
   // Android hardware back button: close modals -> exit sub-screen -> return to Home tab
@@ -434,12 +443,17 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
       await apiRequest(`/api/v1/providers/${me.id}/availability`, {
         method: 'PATCH',
         body: JSON.stringify({
+          timezone: availDraft.timezone.trim() || 'Asia/Kolkata',
           workingDays: availDraft.workingDays,
           hours: availDraft.hours,
           slotMins: Number(availDraft.slotMins) || 45,
           bufferMins: Number(availDraft.bufferMins) || 15,
           maxDailyBookings: Number(availDraft.maxDailyBookings) || 8,
           blockedDates: availDraft.blockedDates,
+          customSlots: availDraft.customSlots
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
           onlineEnabled: availDraft.onlineEnabled,
           inPersonEnabled: availDraft.inPersonEnabled,
           temporarilyUnavailable: availDraft.temporarilyUnavailable,
@@ -535,10 +549,28 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
           <>
             <Text style={styles.sectionTitle}>Availability Management</Text>
             <View style={styles.card}>
+              <Text style={styles.label}>Timezone (IANA)</Text>
+              <View style={[styles.wrap, { marginBottom: 6 }]}>
+                {['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'UTC'].map((tz) => (
+                  <TouchableOpacity
+                    key={tz}
+                    onPress={() => setAvailDraft({ ...availDraft, timezone: tz })}
+                    style={[styles.chip, availDraft.timezone === tz && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, availDraft.timezone === tz && styles.chipTextActive]}>{tz}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <TextInput
+                style={styles.input}
+                value={availDraft.timezone}
+                onChangeText={(v) => setAvailDraft({ ...availDraft, timezone: v })}
+                placeholder="e.g., Asia/Kolkata"
+              />
               <Text style={styles.label}>Working Days</Text>
               <TextInput style={styles.input} value={availDraft.workingDays} onChangeText={(v) => setAvailDraft({ ...availDraft, workingDays: v })} />
               <Text style={styles.label}>Working Hours</Text>
-              <TextInput style={styles.input} value={availDraft.hours} onChangeText={(v) => setAvailDraft({ ...availDraft, hours: v })} />
+              <TextInput style={styles.input} value={availDraft.hours} onChangeText={(v) => setAvailDraft({ ...availDraft, hours: v })} placeholder="10:00 AM – 06:30 PM" />
               <View style={styles.rowGap}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.label}>Slot (mins)</Text>
@@ -553,8 +585,15 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
                   <TextInput style={styles.input} keyboardType="numeric" value={availDraft.maxDailyBookings} onChangeText={(v) => setAvailDraft({ ...availDraft, maxDailyBookings: v })} />
                 </View>
               </View>
-              <Text style={styles.label}>Blocked Dates / Holidays</Text>
-              <TextInput style={styles.input} value={availDraft.blockedDates} onChangeText={(v) => setAvailDraft({ ...availDraft, blockedDates: v })} />
+              <Text style={styles.label}>Unavailable / Blocked Dates (comma-separated)</Text>
+              <TextInput style={styles.input} value={availDraft.blockedDates} onChangeText={(v) => setAvailDraft({ ...availDraft, blockedDates: v })} placeholder="e.g., 12 Dec 2026, 15 Dec 2026" />
+              <Text style={styles.label}>Custom Bookable Slots (Optional — leave blank for auto)</Text>
+              <TextInput
+                style={styles.input}
+                value={availDraft.customSlots}
+                onChangeText={(v) => setAvailDraft({ ...availDraft, customSlots: v })}
+                placeholder="e.g., 10:00 AM, 11:30 AM, 03:00 PM"
+              />
               <View style={[styles.rowBetween, { marginTop: 12 }]}>
                 <Text style={styles.cardTitle}>Online Delivery Enabled</Text>
                 <Switch value={availDraft.onlineEnabled} onValueChange={(v) => setAvailDraft({ ...availDraft, onlineEnabled: v })} />

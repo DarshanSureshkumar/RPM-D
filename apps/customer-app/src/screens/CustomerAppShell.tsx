@@ -20,13 +20,9 @@ import { COLORS, FONTS, RADIUS, SPACING } from '../theme';
 import { AppIcon, AppIconName } from '../components/AppIcon';
 import {
   CHENNAI_LOCALITIES,
-  CATEGORIES,
-  PUBLIC_EXPERTS,
-  APPROVED_SERVICES,
   INITIAL_BOOKINGS,
   INITIAL_ADDRESSES,
   INITIAL_NOTIFICATIONS,
-  INITIAL_REVIEWS,
   INITIAL_TICKETS,
 } from '../data/marketplaceData';
 import {
@@ -40,7 +36,7 @@ import { CustomerSession } from './AuthOnboarding';
 import { BookingCheckoutModal, SavedRecipient } from '../components/BookingCheckoutModal';
 import { CompareExpertsModal } from '../components/CompareExpertsModal';
 import { RescheduleBookingModal } from '../components/RescheduleBookingModal';
-import { apiFetch, loginCustomerJwt } from '../services/apiClient';
+import { apiFetch, cancelBookingApi, loginCustomerJwt } from '../services/apiClient';
 import { RpmLogo } from '../components/RpmLogo';
 import { AmbientBackdrop } from '../components/AmbientBackdrop';
 
@@ -120,19 +116,23 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
     ]).start();
   }, [activeTab, subScreen, screenFade, screenSlide]);
 
-  // Marketplace interactive state (synced live from shared /api/v1/public/* & /api/v1/state)
-  const [experts, setExperts] = useState<PublicExpert[]>(PUBLIC_EXPERTS);
-  const [services, setServices] = useState<ServiceOffering[]>(APPROVED_SERVICES);
+  // Live backend discovery state (ZERO mock data — single source of truth shared with Booking Website)
+  const [discoveryLoading, setDiscoveryLoading] = useState(true);
+  const [discoveryError, setDiscoveryError] = useState('');
+  const [liveCategories, setLiveCategories] = useState<Array<{ id: string; name: string; description?: string; defaultPrice?: number }>>([]);
+  const [experts, setExperts] = useState<PublicExpert[]>([]);
+  const [services, setServices] = useState<ServiceOffering[]>([]);
+  const [exploreServices, setExploreServices] = useState<ServiceOffering[]>([]);
   const [liveExpertise, setLiveExpertise] = useState<Array<{ id: string; name: string; categoryName: string; description?: string; displayOrder?: number }>>([]);
   const [bookings, setBookings] = useState<CustomerBooking[]>(INITIAL_BOOKINGS);
   const [addresses, setAddresses] = useState(INITIAL_ADDRESSES);
   const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
-  const [reviews, setReviews] = useState(INITIAL_REVIEWS);
+  const [reviews, setReviews] = useState<Array<{ id: string; serviceId: string; expertId: string; customerName: string; rating: number; comment: string; date: string }>>([]);
   const [tickets, setTickets] = useState(INITIAL_TICKETS);
 
-  const [savedExpertIds, setSavedExpertIds] = useState<string[]>(['prv-1']);
-  const [savedServiceIds, setSavedServiceIds] = useState<string[]>(['srv-1', 'srv-3']);
-  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(['srv-1', 'srv-2']);
+  const [savedExpertIds, setSavedExpertIds] = useState<string[]>([]);
+  const [savedServiceIds, setSavedServiceIds] = useState<string[]>([]);
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>([]);
 
   // Explore Search, Filters & Sort
   const [searchQuery, setSearchQuery] = useState('');
@@ -287,15 +287,22 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
 
     const syncFromBackend = async () => {
       try {
-        const [publicProviders, publicServices, publicExpertise, remote, publicAbout, remoteReqs] = await Promise.all([
+        const [publicCategories, publicProviders, publicServices, publicExpertise, remote, publicAbout, remoteReqs] = await Promise.all([
+          apiFetch<Array<{ id: string; name: string; description?: string; defaultPrice?: number }>>('/api/v1/public/categories').catch(() => null),
           apiFetch<Array<Record<string, unknown>>>('/api/v1/public/providers').catch(() => null),
           apiFetch<Array<Record<string, unknown>>>('/api/v1/public/services').catch(() => null),
           apiFetch<Array<{ id: string; name: string; categoryName: string; description?: string; displayOrder?: number }>>('/api/v1/public/expertise').catch(() => null),
-          apiFetch<{ bookings?: Array<Record<string, unknown>> }>('/api/v1/state').catch(() => null),
+          apiFetch<{ bookings?: Array<Record<string, unknown>>; reviews?: Array<Record<string, unknown>> }>('/api/v1/state').catch(() => null),
           apiFetch<typeof aboutInfo>('/api/v1/public/about').catch(() => null),
           apiFetch<Array<{ id: string; requestCode: string; title: string; description: string; locality: string; status: string; createdAt: string }>>('/api/v1/service-requests').catch(() => null),
         ]);
         if (!active) return;
+
+        if (!publicProviders && !publicServices) {
+          setDiscoveryError('Unable to reach live backend API. Check Wi-Fi connection.');
+        } else {
+          setDiscoveryError('');
+        }
 
         if (Array.isArray(remoteReqs)) {
           setServiceRequests(remoteReqs);
@@ -305,126 +312,125 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
           setAboutInfo((prev) => ({ ...prev, ...publicAbout }));
         }
 
+        if (Array.isArray(publicCategories)) {
+          setLiveCategories(publicCategories);
+        }
+
         if (Array.isArray(publicExpertise)) {
           setLiveExpertise(publicExpertise);
         }
 
-        // 1. Sync ONLY Admin-Approved & Active Public Experts (with real uploaded photo & qualifications; NO private docs)
-        if (Array.isArray(publicProviders) && publicProviders.length > 0) {
-          setExperts((prev) => {
-            const byId = new Map(prev.map((e) => [e.id, e]));
-            for (const rp of publicProviders) {
-              const id = String(rp.id);
-              const existing = byId.get(id);
-              const photoUrl = typeof rp.profilePhotoUrl === 'string' ? rp.profilePhotoUrl : undefined;
-              const regCatPrices = Array.isArray(rp.selectedCategories)
-                ? (rp.selectedCategories as Array<Record<string, unknown>>)
-                    .map((sc) => Number(sc.customerPrice || sc.providerPrice || sc.defaultPrice) || 0)
-                    .filter((n) => n > 0)
-                : [];
-              const computedStartingPrice =
-                Number(rp.startingPrice) > 0
-                  ? Number(rp.startingPrice)
-                  : regCatPrices.length > 0
-                    ? Math.min(...regCatPrices)
-                    : Number(rp.servicePrice) > 0
-                      ? Number(rp.servicePrice)
-                      : existing?.startingPrice || 1500;
-              if (existing) {
-                byId.set(id, {
-                  ...existing,
-                  profilePhotoUrl: photoUrl || existing.profilePhotoUrl,
-                  qualifications: (rp.qualifications as string) || existing.qualifications,
-                  rating: rp.rating ? Number(rp.rating) : existing.rating,
-                  reviewsCount: rp.reviewsCount !== undefined ? Number(rp.reviewsCount) : existing.reviewsCount,
-                  startingPrice: computedStartingPrice,
-                });
-              } else {
-                const name = String(rp.name || 'Verified Expert');
-                byId.set(id, {
-                  id,
-                  name,
-                  initials: String(rp.initials || name.slice(0, 2).toUpperCase()),
-                  title: String(rp.title || `${rp.category || 'Professional'} Specialist`),
-                  verified: true,
-                  profilePhotoUrl: photoUrl,
-                  category: String(rp.category || 'Legal Services'),
-                  expertiseAreas: [String(rp.expertiseArea || 'General Advisory')],
-                  qualifications: String(rp.qualifications || 'Verified Professional'),
-                  experienceYears: Number(rp.experienceYears) || 3,
-                  bio: String(rp.bio || 'Verified independent expert serving Chennai.'),
-                  languages: Array.isArray(rp.languages) ? (rp.languages as string[]) : ['English', 'Tamil'],
-                  rating: Number(rp.rating) || 5.0,
-                  reviewsCount: Number(rp.reviewsCount) || 0,
-                  serviceableLocalities: Array.isArray(rp.serviceableLocalities) ? (rp.serviceableLocalities as string[]) : ['Adyar'],
-                  providerLocation: String(rp.providerLocation || 'Chennai, Tamil Nadu'),
-                  deliveryModes: ['Online', 'At Provider Location'],
-                  availabilitySummary: 'Mon–Sat • 10:00 AM – 06:00 PM',
-                  startingPrice: computedStartingPrice,
-                  recommended: true,
-                });
-              }
-            }
-            return Array.from(byId.values());
+        const mapRemoteService = (rs: Record<string, unknown>): ServiceOffering => ({
+          id: String(rs.id),
+          code: String(rs.code || `SRV-CHN-${String(rs.id).slice(-3)}`),
+          name: String(rs.name || 'Approved Service'),
+          description: String(rs.description || ''),
+          category: String(rs.category || 'Legal Services'),
+          expertiseArea: String(rs.expertiseArea || 'General Advisory'),
+          expertId: String(rs.providerId || ''),
+          expertName: String(rs.providerName || 'Verified Expert'),
+          pricingModel: (rs.pricingModel as PricingModel) || 'Fixed',
+          price: Number(rs.customerPrice || rs.providerPrice) || 1500,
+          sessionCount: Number(rs.sessionCount) || 1,
+          durationMins: Number(rs.durationMins) || 45,
+          travelCharge: Number(rs.travelCharge) || 0,
+          bookingModels: Array.isArray(rs.bookingModels) ? (rs.bookingModels as ServiceOffering['bookingModels']) : ['Scheduled Appointment'],
+          deliveryModes: Array.isArray(rs.deliveryModes) ? (rs.deliveryModes as DeliveryMode[]) : ['Online'],
+          availableDates: ['10 Dec 2026', '11 Dec 2026', '12 Dec 2026'],
+          availableSlots: ['10:00 AM', '11:30 AM', '03:00 PM', '05:00 PM'],
+          locations: Array.isArray(rs.locations) ? (rs.locations as string[]) : ['Adyar'],
+          cancellationPolicy: String(rs.cancellationPolicy || 'Free cancellation up to 12 hours prior.'),
+          rating: Number(rs.averageRating || rs.rating) || 4.9,
+          reviewsCount: rs.reviewsCount !== undefined ? Number(rs.reviewsCount) : undefined,
+          featured: true,
+        });
+
+        // 1. Replace with ONLY live Admin-Approved & Active Public Experts (no stale mock data)
+        if (Array.isArray(publicProviders)) {
+          const liveExperts: PublicExpert[] = publicProviders.map((rp) => {
+            const id = String(rp.id);
+            const name = String(rp.name || 'Verified Expert');
+            const photoUrl = typeof rp.profilePhotoUrl === 'string' ? rp.profilePhotoUrl : undefined;
+            const regCatPrices = Array.isArray(rp.selectedCategories)
+              ? (rp.selectedCategories as Array<Record<string, unknown>>)
+                  .map((sc) => Number(sc.customerPrice || sc.providerPrice || sc.defaultPrice) || 0)
+                  .filter((n) => n > 0)
+              : [];
+            const computedStartingPrice =
+              Number(rp.startingPrice) > 0
+                ? Number(rp.startingPrice)
+                : regCatPrices.length > 0
+                  ? Math.min(...regCatPrices)
+                  : Number(rp.servicePrice) > 0
+                    ? Number(rp.servicePrice)
+                    : 1500;
+            const avail = rp.availability as Record<string, unknown> | undefined;
+            return {
+              id,
+              name,
+              initials: String(rp.initials || name.slice(0, 2).toUpperCase()),
+              title: String(rp.title || `${rp.category || 'Professional'} Specialist`),
+              verified: true,
+              profilePhotoUrl: photoUrl,
+              category: String(rp.category || 'Legal Services'),
+              expertiseAreas: [String(rp.expertiseArea || 'General Advisory')],
+              qualifications: String(rp.qualifications || 'Verified Professional'),
+              experienceYears: Number(rp.experienceYears) || 3,
+              bio: String(rp.bio || 'Verified independent expert serving Chennai.'),
+              languages: Array.isArray(rp.languages) ? (rp.languages as string[]) : ['English', 'Tamil'],
+              rating: Number(rp.rating) || 4.8,
+              reviewsCount: Number(rp.reviewsCount) || 0,
+              serviceableLocalities: Array.isArray(rp.serviceableLocalities) ? (rp.serviceableLocalities as string[]) : ['Adyar'],
+              providerLocation: String(rp.providerLocation || 'Chennai, Tamil Nadu'),
+              deliveryModes: Array.isArray(rp.deliveryModes) ? (rp.deliveryModes as DeliveryMode[]) : ['Online', 'At Provider Location'],
+              availabilitySummary: avail?.workingDays && avail?.hours ? `${avail.workingDays} • ${avail.hours}` : 'Mon–Sat • 10:00 AM – 06:00 PM',
+              startingPrice: computedStartingPrice,
+              recommended: true,
+            };
           });
+          setExperts(liveExperts);
         }
 
-        // 2. Sync ONLY Admin-Approved & Published Services
-        if (Array.isArray(publicServices) && publicServices.length > 0) {
-          setServices((prev) => {
-            const byId = new Map(prev.map((s) => [s.id, s]));
-            for (const rs of publicServices) {
-              const id = String(rs.id);
-              const syncedPrice = Number(rs.customerPrice || rs.providerPrice) || 1500;
-              const syncedRating = Number(rs.averageRating || rs.rating) || 4.9;
-              const syncedReviewsCount = rs.reviewsCount !== undefined ? Number(rs.reviewsCount) : undefined;
-              const existingSrv = byId.get(id);
-              if (existingSrv) {
-                byId.set(id, {
-                  ...existingSrv,
-                  name: String(rs.name || existingSrv.name),
-                  price: syncedPrice,
-                  rating: syncedRating,
-                  reviewsCount: syncedReviewsCount ?? existingSrv.reviewsCount,
-                });
-              } else {
-                byId.set(id, {
-                  id,
-                  code: String(rs.code || `SRV-CHN-${id.slice(-3)}`),
-                  name: String(rs.name || 'Approved Service'),
-                  description: String(rs.description || ''),
-                  category: String(rs.category || 'Legal Services'),
-                  expertiseArea: String(rs.expertiseArea || 'General Advisory'),
-                  expertId: String(rs.providerId || 'prv-1'),
-                  expertName: String(rs.providerName || 'Verified Expert'),
-                  pricingModel: (rs.pricingModel as PricingModel) || 'Fixed',
-                  price: syncedPrice,
-                  sessionCount: Number(rs.sessionCount) || 1,
-                  durationMins: Number(rs.durationMins) || 45,
-                  travelCharge: Number(rs.travelCharge) || 0,
-                  bookingModels: Array.isArray(rs.bookingModels) ? (rs.bookingModels as ServiceOffering['bookingModels']) : ['Scheduled Appointment'],
-                  deliveryModes: Array.isArray(rs.deliveryModes) ? (rs.deliveryModes as DeliveryMode[]) : ['Online'],
-                  availableDates: ['10 Dec 2026', '11 Dec 2026', '12 Dec 2026'],
-                  availableSlots: ['10:00 AM', '11:30 AM', '03:00 PM', '05:00 PM'],
-                  locations: Array.isArray(rs.locations) ? (rs.locations as string[]) : ['Adyar'],
-                  cancellationPolicy: String(rs.cancellationPolicy || 'Free cancellation up to 12 hours prior.'),
-                  rating: syncedRating,
-                  reviewsCount: syncedReviewsCount,
-                  featured: true,
-                });
-              }
-            }
-            return Array.from(byId.values());
-          });
+        // 2. Replace with ONLY live Admin-Approved & Published Services (no stale mock data)
+        if (Array.isArray(publicServices)) {
+          const liveSrvs = publicServices.map(mapRemoteService);
+          setServices(liveSrvs);
         }
 
-        // 3. Sync Booking & Quotation Status Updates
+        // 3. Sync live Published Reviews
+        if (Array.isArray(remote?.reviews)) {
+          setReviews(
+            remote.reviews
+              .filter((r) => r.status !== 'Hidden')
+              .map((r) => ({
+                id: String(r.id),
+                serviceId: String(r.serviceId || ''),
+                expertId: String(r.providerId || ''),
+                customerName: String(r.customerName || 'Customer'),
+                rating: Number(r.rating) || 5,
+                comment: String(r.comment || ''),
+                date: String(r.date || 'Recent'),
+              }))
+          );
+        }
+
+        // 4. Sync Live Bookings & Quotation Status Updates (including bookings created on Booking Website or after reload)
         if (Array.isArray(remote?.bookings)) {
           setBookings((prev) => {
             const byRef = new Map(prev.map((b) => [b.bookingId, b]));
+            const myNameLower = String(session.name || '').trim().toLowerCase();
             for (const rb of remote.bookings!) {
               const ref = String(rb.bookingId || rb.id);
               const existing = byRef.get(ref);
+              const belongsToCustomer =
+                Boolean(existing) ||
+                (myNameLower && String(rb.customerName || '').trim().toLowerCase() === myNameLower);
+              if (!belongsToCustomer) continue;
+
+              const mappedHistory = Array.isArray(rb.statusHistory)
+                ? (rb.statusHistory as Array<{ date: string; status: string; note: string }>)
+                : existing?.statusHistory || [{ date: 'Just now', status: String(rb.bookingStatus || 'Requested'), note: 'Synced from backend' }];
+
               if (existing) {
                 byRef.set(ref, {
                   ...existing,
@@ -435,6 +441,40 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
                   providerQuoteMessage: (rb.quoteBreakdown as string) || existing.providerQuoteMessage,
                   quoteValidUntil: (rb.quoteValidUntil as string) || existing.quoteValidUntil,
                   totalAmount: rb.totalAmount ? Number(rb.totalAmount) : existing.totalAmount,
+                  requirementText: (rb.instructions as string) || existing.requirementText,
+                  reviewed: rb.reviewed !== undefined ? Boolean(rb.reviewed) : existing.reviewed,
+                  customerRating: rb.customerRating ? Number(rb.customerRating) : existing.customerRating,
+                  processCompleted: rb.processCompleted !== undefined ? Boolean(rb.processCompleted) : existing.processCompleted,
+                  statusHistory: mappedHistory,
+                });
+              } else {
+                byRef.set(ref, {
+                  id: String(rb.id || ref),
+                  bookingId: ref,
+                  serviceId: String(rb.serviceId || ''),
+                  serviceName: String(rb.serviceName || 'Advisory Service'),
+                  category: String(rb.category || 'Legal Services'),
+                  expertId: String(rb.providerId || ''),
+                  expertName: String(rb.providerName || 'Verified Expert'),
+                  bookingModel: (rb.bookingModel as CustomerBooking['bookingModel']) || 'Scheduled Appointment',
+                  deliveryMode: (rb.deliveryMode as DeliveryMode) || 'Online',
+                  date: String(rb.date || '11 Dec 2026'),
+                  time: String(rb.time || '10:00 AM'),
+                  durationMins: Number(rb.durationMins) || 45,
+                  locationOrMeeting: String(rb.locationOrMeeting || 'Online Video Room'),
+                  requirementText: (rb.instructions as string) || undefined,
+                  quotationStatus: rb.quotationStatus as CustomerBooking['quotationStatus'],
+                  quotedAmount: rb.quotedAmount ? Number(rb.quotedAmount) : undefined,
+                  providerQuoteMessage: (rb.quoteBreakdown as string) || undefined,
+                  quoteValidUntil: (rb.quoteValidUntil as string) || undefined,
+                  totalAmount: Number(rb.totalAmount) || 0,
+                  paymentStatus: (rb.paymentStatus as CustomerBooking['paymentStatus']) || 'Collected',
+                  bookingStatus: (rb.bookingStatus as CustomerBooking['bookingStatus']) || 'Awaiting Provider Response',
+                  cancellationPolicy: 'Free cancellation up to 12 hours prior.',
+                  reviewed: Boolean(rb.reviewed),
+                  customerRating: rb.customerRating ? Number(rb.customerRating) : undefined,
+                  processCompleted: Boolean(rb.processCompleted),
+                  statusHistory: mappedHistory,
                 });
               }
             }
@@ -442,7 +482,9 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
           });
         }
       } catch {
-        // Keep local state if API unreachable
+        setDiscoveryError('Unable to connect to live backend API.');
+      } finally {
+        if (active) setDiscoveryLoading(false);
       }
     };
     syncFromBackend();
@@ -453,9 +495,106 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
     };
   }, [session.email, session.name]);
 
+  // Live backend-driven search, category browsing, filters & sort on /api/v1/public/services
+  useEffect(() => {
+    let active = true;
+    const params = new URLSearchParams();
+    if (searchQuery.trim()) params.set('q', searchQuery.trim());
+    if (categoryFilter !== 'All') params.set('category', categoryFilter);
+    if (deliveryFilter !== 'All') params.set('deliveryMode', deliveryFilter);
+    if (pricingFilter !== 'All') params.set('pricingModel', pricingFilter);
+    if (sortBy !== 'relevance') params.set('sort', sortBy);
+    const qs = params.toString();
+
+    apiFetch<Array<Record<string, unknown>>>(`/api/v1/public/services${qs ? `?${qs}` : ''}`)
+      .then((list) => {
+        if (!active || !Array.isArray(list)) return;
+        setExploreServices(
+          list.map((rs) => ({
+            id: String(rs.id),
+            code: String(rs.code || `SRV-CHN-${String(rs.id).slice(-3)}`),
+            name: String(rs.name || 'Approved Service'),
+            description: String(rs.description || ''),
+            category: String(rs.category || 'Legal Services'),
+            expertiseArea: String(rs.expertiseArea || 'General Advisory'),
+            expertId: String(rs.providerId || ''),
+            expertName: String(rs.providerName || 'Verified Expert'),
+            pricingModel: (rs.pricingModel as PricingModel) || 'Fixed',
+            price: Number(rs.customerPrice || rs.providerPrice) || 1500,
+            sessionCount: Number(rs.sessionCount) || 1,
+            durationMins: Number(rs.durationMins) || 45,
+            travelCharge: Number(rs.travelCharge) || 0,
+            bookingModels: Array.isArray(rs.bookingModels) ? (rs.bookingModels as ServiceOffering['bookingModels']) : ['Scheduled Appointment'],
+            deliveryModes: Array.isArray(rs.deliveryModes) ? (rs.deliveryModes as DeliveryMode[]) : ['Online'],
+            availableDates: ['10 Dec 2026', '11 Dec 2026', '12 Dec 2026'],
+            availableSlots: ['10:00 AM', '11:30 AM', '03:00 PM', '05:00 PM'],
+            locations: Array.isArray(rs.locations) ? (rs.locations as string[]) : ['Adyar'],
+            cancellationPolicy: String(rs.cancellationPolicy || 'Free cancellation up to 12 hours prior.'),
+            rating: Number(rs.averageRating || rs.rating) || 4.9,
+            reviewsCount: rs.reviewsCount !== undefined ? Number(rs.reviewsCount) : undefined,
+            featured: true,
+          }))
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [searchQuery, categoryFilter, deliveryFilter, pricingFilter, sortBy, services]);
+
+  const openExpertProfile = (exp: PublicExpert) => {
+    setSelectedExpert(exp);
+    apiFetch<Record<string, unknown>>(`/api/v1/public/providers/${exp.id}`)
+      .then((live) => {
+        if (!live || !live.id) return;
+        const avail = live.availability as Record<string, unknown> | undefined;
+        setSelectedExpert((prev) =>
+          prev && prev.id === exp.id
+            ? {
+                ...prev,
+                name: String(live.name || prev.name),
+                title: String(live.title || prev.title),
+                qualifications: String(live.qualifications || prev.qualifications),
+                bio: String(live.bio || prev.bio),
+                experienceYears: Number(live.experienceYears) || prev.experienceYears,
+                rating: Number(live.rating) || prev.rating,
+                reviewsCount: live.reviewsCount !== undefined ? Number(live.reviewsCount) : prev.reviewsCount,
+                startingPrice: Number(live.startingPrice) || prev.startingPrice,
+                serviceableLocalities: Array.isArray(live.serviceableLocalities) ? (live.serviceableLocalities as string[]) : prev.serviceableLocalities,
+                languages: Array.isArray(live.languages) ? (live.languages as string[]) : prev.languages,
+                availabilitySummary: avail?.workingDays && avail?.hours ? `${avail.workingDays} • ${avail.hours}` : prev.availabilitySummary,
+              }
+            : prev
+        );
+      })
+      .catch(() => {});
+  };
+
   const openServiceDetails = (srv: ServiceOffering) => {
     setSelectedService(srv);
     setRecentlyViewedIds((prev) => [srv.id, ...prev.filter((id) => id !== srv.id)].slice(0, 4));
+    apiFetch<Record<string, unknown>>(`/api/v1/public/services/${srv.id}`)
+      .then((live) => {
+        if (!live || !live.id) return;
+        setSelectedService((prev) =>
+          prev && prev.id === srv.id
+            ? {
+                ...prev,
+                name: String(live.name || prev.name),
+                description: String(live.description || prev.description),
+                price: Number(live.customerPrice || live.providerPrice) || prev.price,
+                rating: Number(live.averageRating || live.rating) || prev.rating,
+                reviewsCount: live.reviewsCount !== undefined ? Number(live.reviewsCount) : prev.reviewsCount,
+                durationMins: Number(live.durationMins) || prev.durationMins,
+                bookingModels: Array.isArray(live.bookingModels) ? (live.bookingModels as ServiceOffering['bookingModels']) : prev.bookingModels,
+                deliveryModes: Array.isArray(live.deliveryModes) ? (live.deliveryModes as DeliveryMode[]) : prev.deliveryModes,
+                locations: Array.isArray(live.locations) ? (live.locations as string[]) : prev.locations,
+                cancellationPolicy: String(live.cancellationPolicy || prev.cancellationPolicy),
+              }
+            : prev
+        );
+      })
+      .catch(() => {});
   };
 
   const toggleSaveExpert = (id: string) => {
@@ -466,25 +605,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
     setSavedServiceIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const filteredServices = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = services.filter((s) => {
-      if (categoryFilter !== 'All' && s.category !== categoryFilter) return false;
-      if (deliveryFilter !== 'All' && !s.deliveryModes.includes(deliveryFilter)) return false;
-      if (pricingFilter !== 'All' && s.pricingModel !== pricingFilter) return false;
-      if (
-        q &&
-        !`${s.name} ${s.category} ${s.expertiseArea} ${s.expertName} ${s.description}`.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-    if (sortBy === 'rating') return [...list].sort((a, b) => b.rating - a.rating);
-    if (sortBy === 'price-asc') return [...list].sort((a, b) => a.price - b.price);
-    if (sortBy === 'price-desc') return [...list].sort((a, b) => b.price - a.price);
-    return list;
-  }, [services, searchQuery, categoryFilter, deliveryFilter, pricingFilter, sortBy]);
+  const filteredServices = exploreServices;
 
   // Record deduplicated customer search events for Demand & Coverage Analytics
   useEffect(() => {
@@ -515,9 +636,8 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
     return bookings.filter((b) => b.bookingStatus === bookingTab);
   }, [bookings, bookingTab]);
 
-  const handleBookingCreated = (newBk: CustomerBooking) => {
-    setBookings((prev) => [newBk, ...prev]);
-    apiFetch('/api/v1/bookings', {
+  const handleBookingCreated = async (newBk: CustomerBooking) => {
+    const created = await apiFetch<Record<string, unknown>>('/api/v1/bookings', {
       method: 'POST',
       body: JSON.stringify({
         bookingId: newBk.bookingId,
@@ -533,18 +653,27 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
         date: newBk.date,
         time: newBk.time,
         durationMins: newBk.durationMins,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata',
         locationOrMeeting: newBk.locationOrMeeting,
         instructions: newBk.requirementText || '',
         totalAmount: newBk.totalAmount,
         paymentMethod: newBk.paymentMethod || 'UPI',
       }),
-    }).catch(() => {});
+    });
+    const syncedBk: CustomerBooking = {
+      ...newBk,
+      id: String(created?.id || newBk.id),
+      bookingId: String(created?.bookingId || newBk.bookingId),
+      bookingStatus: (created?.bookingStatus as CustomerBooking['bookingStatus']) || newBk.bookingStatus,
+      paymentStatus: (created?.paymentStatus as CustomerBooking['paymentStatus']) || newBk.paymentStatus,
+    };
+    setBookings((prev) => [syncedBk, ...prev.filter((b) => b.bookingId !== syncedBk.bookingId)]);
     setNotifications((prev) => [
       {
         id: `n-${Date.now()}`,
-        category: newBk.bookingModel === 'Quotation Request' ? 'Quotation' : 'Booking Confirmed',
-        title: `${newBk.bookingId}: ${newBk.serviceName}`,
-        message: `${newBk.bookingStatus} • Payment: ${newBk.paymentStatus}`,
+        category: syncedBk.bookingModel === 'Quotation Request' ? 'Quotation' : 'Booking Confirmed',
+        title: `${syncedBk.bookingId}: ${syncedBk.serviceName}`,
+        message: `${syncedBk.bookingStatus} • Payment: ${syncedBk.paymentStatus}`,
         time: 'Just now',
         read: false,
       },
@@ -592,34 +721,35 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
     );
   };
 
-  const handleCancelBooking = (bk: CustomerBooking) => {
-    apiFetch(`/api/v1/bookings/${bk.bookingId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        bookingStatus: 'Cancelled',
-        paymentStatus: bk.paymentStatus === 'Collected' ? 'Refunded' : bk.paymentStatus,
+  const handleCancelBooking = async (bk: CustomerBooking) => {
+    try {
+      const updated = await cancelBookingApi(bk.bookingId, {
         actor: session.name,
         role: 'Customer',
         reason: 'Cancelled by customer under platform policy',
-      }),
-    }).catch(() => {});
-    setBookings((prev) =>
-      prev.map((item) =>
-        item.id === bk.id
-          ? {
-              ...item,
-              bookingStatus: 'Cancelled',
-              paymentStatus: item.paymentStatus === 'Collected' ? 'Refunded' : item.paymentStatus,
-              statusHistory: [
-                ...item.statusHistory,
-                { date: '09 Dec 2026, Just now', status: 'Cancelled', note: 'Cancelled under platform policy.' },
-              ],
-            }
-          : item
-      )
-    );
-    setDetailBooking(null);
-    Alert.alert('Booking Cancelled', `${bk.bookingId} cancelled under policy.`);
+      });
+      setBookings((prev) =>
+        prev.map((item) =>
+          item.id === bk.id || item.bookingId === bk.bookingId
+            ? {
+                ...item,
+                bookingStatus: 'Cancelled',
+                paymentStatus: (updated.paymentStatus as CustomerBooking['paymentStatus']) || item.paymentStatus,
+                statusHistory: Array.isArray(updated.statusHistory) ? updated.statusHistory : item.statusHistory,
+              }
+            : item
+        )
+      );
+      setDetailBooking(null);
+      Alert.alert(
+        'Booking Cancelled',
+        updated.refundAmount > 0
+          ? `${bk.bookingId} cancelled under policy. Refund of ₹${Number(updated.refundAmount).toLocaleString('en-IN')} initiated${updated.refundId ? ` (${updated.refundId})` : ''}.`
+          : `${bk.bookingId} cancelled under platform policy.`
+      );
+    } catch (err) {
+      Alert.alert('Cannot Cancel Booking', err instanceof Error ? err.message : 'Unable to cancel booking.');
+    }
   };
 
   const handleSubmitReview = async () => {
@@ -1293,7 +1423,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 6 }}>
             {(liveExpertise.length > 0
               ? liveExpertise
-              : CATEGORIES.map((c) => ({ id: c.id, name: c.name, categoryName: c.shortTag }))
+              : liveCategories.map((c) => ({ id: c.id, name: c.name, categoryName: c.name }))
             ).map((expItem) => (
               <TouchableOpacity
                 key={expItem.id}
@@ -1327,7 +1457,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
             const hasRealPhoto = Boolean(exp.profilePhotoUrl && !exp.profilePhotoUrl.startsWith('data:image/svg'));
             const isComparing = compareIds.includes(exp.id);
             return (
-              <TouchableOpacity key={exp.id} style={styles.card} onPress={() => setSelectedExpert(exp)}>
+              <TouchableOpacity key={exp.id} style={styles.card} onPress={() => openExpertProfile(exp)}>
                 <View style={styles.rowBetween}>
                   <View style={styles.docRow}>
                     {hasRealPhoto ? (
@@ -1423,7 +1553,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
           />
 
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 10 }}>
-            {['All', ...CATEGORIES.map((c) => c.name)].map((cat) => (
+            {['All', ...liveCategories.map((c) => c.name)].map((cat) => (
               <TouchableOpacity
                 key={cat}
                 onPress={() => setCategoryFilter(cat)}
@@ -1673,7 +1803,7 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
           {favExperts.map((exp) => (
             <View key={exp.id} style={styles.card}>
               <View style={styles.rowBetween}>
-                <TouchableOpacity style={{ flex: 1 }} onPress={() => setSelectedExpert(exp)}>
+                <TouchableOpacity style={{ flex: 1 }} onPress={() => openExpertProfile(exp)}>
                   <Text style={styles.cardTitle}>{exp.name}</Text>
                   <Text style={styles.meta}>{exp.title} • ★ {exp.rating}</Text>
                 </TouchableOpacity>
@@ -1918,6 +2048,12 @@ export function CustomerAppShell({ session, onUpdateSession, onLogout }: Props) 
                 <Text style={styles.meta}>Delivery: {detailBooking.deliveryMode}</Text>
                 <Text style={styles.meta}>Where: {detailBooking.locationOrMeeting}</Text>
                 <Text style={styles.meta}>Booking Status: {detailBooking.bookingStatus} | Payment: {detailBooking.paymentStatus}</Text>
+                {detailBooking.requirementText ? (
+                  <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: COLORS.mintLight, borderWidth: 1, borderColor: COLORS.mintBorder }}>
+                    <Text style={{ fontSize: 11, fontFamily: FONTS.bold, color: COLORS.brandSecondary }}>Your Comments for the Expert</Text>
+                    <Text style={[styles.meta, { color: COLORS.black, marginTop: 2 }]}>{detailBooking.requirementText}</Text>
+                  </View>
+                ) : null}
                 <Text style={[styles.cardTitle, { marginTop: 10 }]}>Quick Actions</Text>
                 <View style={[styles.btnRow, { marginTop: 8 }]}>
                   <TouchableOpacity

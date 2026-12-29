@@ -12,6 +12,7 @@ import {
 import { ADMIN_ROLES, type AdminRole } from './types/admin';
 
 import {
+  OverallViewPage,
   BusinessOverviewPage,
   TodaysOperationsPage,
   AnalyticsReportsPage,
@@ -71,6 +72,8 @@ function AdminRouter({
   const renderPage = () => {
     switch (activeModule) {
       // 01. Dashboard
+      case 'overall-view':
+        return <OverallViewPage />;
       case 'business-overview':
         return <BusinessOverviewPage />;
       case 'todays-operations':

@@ -204,7 +204,7 @@ const AdminContext = createContext<AdminContextValue | null>(null);
 export function AdminProvider({ children }: { children: React.ReactNode }) {
   const init = loadState();
 
-  const [activeModule, setActiveModule] = useState<ModuleKey>('business-overview');
+  const [activeModule, setActiveModule] = useState<ModuleKey>('overall-view');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('rpm_admin_theme') === 'dark');
   const [currentRole, setCurrentRoleState] = useState<AdminRole>('Super Admin');

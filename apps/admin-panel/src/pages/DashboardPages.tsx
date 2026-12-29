@@ -14,9 +14,201 @@ import {
   Star,
   Award,
   Activity,
+  ShieldCheck,
+  CheckCircle2,
+  Ticket,
+  ArrowRight,
+  IndianRupee,
 } from 'lucide-react';
 import { useAdmin } from '../context/AdminContext';
 import { KpiCard, PageHeader, StatusBadge, MiniBarChart } from '../components/ui/AdminUI';
+
+/* 01. OVERALL VIEW (SIMPLE, USER-FRIENDLY PLATFORM SUMMARY) */
+export function OverallViewPage() {
+  const {
+    customers,
+    providers,
+    services,
+    bookings,
+    transactions,
+    payouts,
+    tickets,
+    reviews,
+    navigate,
+  } = useAdmin();
+
+  const approvedExperts = providers.filter((p) => p.verificationStatus === 'Approved' && p.accountStatus === 'Active').length;
+  const pendingExperts = providers.filter((p) => ['Pending', 'Under Review'].includes(p.verificationStatus)).length;
+  const pendingServices = services.filter((s) => s.approvalStatus === 'Pending').length;
+  const activeBookings = bookings.filter((b) => ['Confirmed', 'In Progress', 'Rescheduled'].includes(b.bookingStatus)).length;
+  const pendingBookings = bookings.filter((b) => ['Requested', 'Awaiting Provider Response'].includes(b.bookingStatus)).length;
+  const completedBookings = bookings.filter((b) => b.bookingStatus === 'Completed').length;
+  const openTickets = tickets.filter((t) => t.status !== 'Resolved' && t.status !== 'Closed').length;
+
+  const totalCollected = transactions
+    .filter((t) => t.status === 'Collected')
+    .reduce((s, t) => s + (t.collectedAmount || 0), 0);
+  const platformEarnings = transactions
+    .filter((t) => t.status === 'Collected')
+    .reduce((s, t) => s + (t.commissionAmount || 0), 0);
+  const expertBalance = providers.reduce((s, p) => s + (p.pendingPayout || 0), 0);
+  const paidToExperts = payouts
+    .filter((p) => p.status === 'Processed')
+    .reduce((s, p) => s + (p.payableAmount || 0), 0);
+
+  const avgRating = reviews.length > 0
+    ? (reviews.reduce((s, r) => s + (r.rating || 0), 0) / reviews.length).toFixed(1)
+    : '4.9';
+
+  const attentionItems = [
+    { count: pendingExperts, title: 'Experts waiting for approval', cta: 'Verify now', target: 'provider-verification' as const },
+    { count: pendingServices, title: 'New services waiting to go live', cta: 'Review', target: 'service-approval' as const },
+    { count: pendingBookings, title: 'Bookings waiting for confirmation', cta: 'Check', target: 'bookings-pending' as const },
+    { count: openTickets, title: 'Open support messages', cta: 'Reply', target: 'support-tickets' as const },
+  ].filter((item) => item.count > 0);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Overall View"
+        subtitle="A simple summary of your platform today"
+        actions={
+          <button
+            onClick={() => navigate('bookings-all')}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-800 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-900 transition cursor-pointer"
+          >
+            View All Bookings
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        }
+      />
+
+      {/* 4 Key Numbers — Clean & Easy to Scan */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <KpiCard
+          label="Total Payments"
+          value={`₹${totalCollected.toLocaleString('en-IN')}`}
+          hint={`Your share: ₹${platformEarnings.toLocaleString('en-IN')}`}
+          icon={IndianRupee}
+          iconClassName="bg-[#DDF8EC] text-[#0A8F6F] border-[#BFEFDB] dark:bg-emerald-950 dark:text-[#00C99A] dark:border-emerald-800"
+          onClick={() => navigate('transactions')}
+        />
+        <KpiCard
+          label="Bookings"
+          value={bookings.length}
+          hint={`${activeBookings} active • ${completedBookings} completed`}
+          icon={CalendarDays}
+          iconClassName="bg-violet-50 text-violet-700 border-violet-200/80 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800"
+          onClick={() => navigate('bookings-all')}
+        />
+        <KpiCard
+          label="Active Experts"
+          value={approvedExperts}
+          hint={pendingExperts > 0 ? `${pendingExperts} waiting for approval` : 'All experts verified'}
+          icon={BadgeCheck}
+          iconClassName="bg-teal-50 text-teal-700 border-teal-200/80 dark:bg-teal-950/60 dark:text-teal-300 dark:border-teal-800"
+          onClick={() => navigate('providers')}
+        />
+        <KpiCard
+          label="Customers"
+          value={customers.length}
+          hint={`★ ${avgRating} average rating`}
+          icon={Users}
+          iconClassName="bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800"
+          onClick={() => navigate('customers')}
+        />
+      </div>
+
+      {/* Needs Your Attention — Plain English To-Do List */}
+      <div className="admin-card p-5">
+        <h2 className="font-display text-sm font-bold mb-3">Needs Your Attention</h2>
+        {attentionItems.length === 0 ? (
+          <div className="flex items-center gap-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-900 px-4 py-3 text-xs font-medium text-emerald-900 dark:text-emerald-200">
+            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+            All caught up! There is nothing waiting for your approval right now.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {attentionItems.map((item) => (
+              <button
+                key={item.title}
+                onClick={() => navigate(item.target)}
+                className="flex items-center justify-between rounded-xl border border-amber-200/80 dark:border-amber-900/70 bg-amber-50/50 dark:bg-amber-950/20 px-4 py-3 text-left hover:bg-amber-50 dark:hover:bg-amber-950/40 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/60 text-sm font-extrabold text-amber-800 dark:text-amber-200">
+                    {item.count}
+                  </span>
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">{item.title}</span>
+                </div>
+                <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1">
+                  {item.cta} <ArrowRight className="h-3.5 w-3.5" />
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom 2-Column Clean Summary: Recent Bookings & Simple Money Overview */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <div className="admin-card p-5 lg:col-span-2 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="font-display text-sm font-bold">Recent Bookings</h3>
+            <button onClick={() => navigate('bookings-all')} className="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer">
+              See all →
+            </button>
+          </div>
+          <div className="space-y-2">
+            {bookings.slice(0, 5).map((b) => (
+              <div key={b.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 dark:border-slate-800 px-3.5 py-2.5 text-xs">
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-900 dark:text-white truncate">{b.customerName}</div>
+                  <div className="text-[11px] text-slate-500 truncate">
+                    {b.serviceName} with {b.providerName} • {b.date}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <span className="font-bold text-slate-800 dark:text-slate-100">₹{(b.finalPrice || 0).toLocaleString('en-IN')}</span>
+                  <StatusBadge status={b.bookingStatus} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="admin-card p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="font-display text-sm font-bold">Money Overview</h3>
+            <button onClick={() => navigate('transactions')} className="text-xs font-semibold text-emerald-700 hover:underline cursor-pointer">
+              Details →
+            </button>
+          </div>
+          <div className="space-y-2.5 text-xs">
+            <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900 p-3.5">
+              <div className="text-[11px] font-medium text-emerald-800 dark:text-emerald-300">Your Platform Earnings</div>
+              <div className="text-xl font-extrabold text-emerald-900 dark:text-emerald-100 mt-0.5">
+                ₹{platformEarnings.toLocaleString('en-IN')}
+              </div>
+            </div>
+            <div className="flex items-center justify-between rounded-xl border border-slate-100 dark:border-slate-800 px-3.5 py-2.5">
+              <span className="text-slate-600 dark:text-slate-300">Paid by Customers</span>
+              <span className="font-bold">₹{totalCollected.toLocaleString('en-IN')}</span>
+            </div>
+            <div className="flex items-center justify-between rounded-xl border border-slate-100 dark:border-slate-800 px-3.5 py-2.5">
+              <span className="text-slate-600 dark:text-slate-300">In Expert Wallets</span>
+              <span className="font-bold text-amber-700 dark:text-amber-300">₹{expertBalance.toLocaleString('en-IN')}</span>
+            </div>
+            <div className="flex items-center justify-between rounded-xl border border-slate-100 dark:border-slate-800 px-3.5 py-2.5">
+              <span className="text-slate-600 dark:text-slate-300">Withdrawn by Experts</span>
+              <span className="font-bold text-emerald-700 dark:text-emerald-300">₹{paidToExperts.toLocaleString('en-IN')}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /* 01A. BUSINESS OVERVIEW */
 export function BusinessOverviewPage() {

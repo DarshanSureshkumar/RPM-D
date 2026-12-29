@@ -1,5 +1,6 @@
 export type ModuleKey =
   // 01. Dashboard
+  | 'overall-view'
   | 'business-overview'
   | 'todays-operations'
   | 'analytics-reports'
@@ -146,6 +147,7 @@ export const SIDEBAR_GROUPS: NavGroup[] = [
     num: '01',
     label: 'Dashboard',
     items: [
+      { key: 'overall-view', label: 'Overall View' },
       { key: 'business-overview', label: 'Business Overview' },
       { key: 'todays-operations', label: "Today's Operations" },
       { key: 'analytics-reports', label: 'Analytics & Reports' },

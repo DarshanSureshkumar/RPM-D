@@ -216,26 +216,52 @@ export default function App() {
   const toggleSaveExpert = (id) => setSavedExperts((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const toggleSaveService = (id) => setSavedServices((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
-  // Filtered Explore services
-  const filteredServices = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = services.filter((s) => {
-      const price = Number(s.customerPrice || s.providerPrice) || 0;
-      const prov = experts.find((e) => e.id === s.providerId);
-      const rating = prov?.rating || 4.8;
-      if (catFilter !== 'All' && s.category !== catFilter) return false;
-      if (expFilter !== 'All' && s.expertiseArea !== expFilter) return false;
-      if (deliveryFilter !== 'All' && !(s.deliveryModes || []).includes(deliveryFilter)) return false;
-      if (price > maxPrice) return false;
-      if (rating < minRating) return false;
-      if (q && !`${s.name} ${s.category} ${s.expertiseArea} ${s.providerName} ${s.description}`.toLowerCase().includes(q)) return false;
-      return true;
-    });
-    if (sortBy === 'price-asc') return [...list].sort((a, b) => (a.customerPrice || a.providerPrice) - (b.customerPrice || b.providerPrice));
-    if (sortBy === 'price-desc') return [...list].sort((a, b) => (b.customerPrice || b.providerPrice) - (a.customerPrice || a.providerPrice));
-    if (sortBy === 'rating') return [...list].sort((a, b) => (experts.find((e) => e.id === b.providerId)?.rating || 0) - (experts.find((e) => e.id === a.providerId)?.rating || 0));
-    return list;
-  }, [services, experts, searchQuery, catFilter, expFilter, deliveryFilter, maxPrice, minRating, sortBy]);
+  // Live backend-filtered Explore services (same endpoint & filters as Customer App)
+  const [filteredServices, setFilteredServices] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    const params = new URLSearchParams();
+    if (searchQuery.trim()) params.set('q', searchQuery.trim());
+    if (catFilter !== 'All') params.set('category', catFilter);
+    if (expFilter !== 'All') params.set('expertise', expFilter);
+    if (deliveryFilter !== 'All') params.set('deliveryMode', deliveryFilter);
+    if (minRating > 0) params.set('minRating', String(minRating));
+    if (maxPrice > 0 && maxPrice < 10000) params.set('maxPrice', String(maxPrice));
+    if (sortBy !== 'relevance') params.set('sort', sortBy);
+    const qs = params.toString();
+
+    api(`/api/v1/public/services${qs ? `?${qs}` : ''}`)
+      .then((list) => {
+        if (active && Array.isArray(list)) setFilteredServices(list);
+      })
+      .catch(() => {
+        if (active) setFilteredServices(services);
+      });
+    return () => {
+      active = false;
+    };
+  }, [services, searchQuery, catFilter, expFilter, deliveryFilter, maxPrice, minRating, sortBy]);
+
+  const openExpertProfile = (exp) => {
+    setSelectedExpert(exp);
+    if (!exp?.id) return;
+    api(`/api/v1/public/providers/${exp.id}`)
+      .then((live) => {
+        if (live?.id) setSelectedExpert((prev) => (prev && prev.id === exp.id ? { ...prev, ...live } : prev));
+      })
+      .catch(() => {});
+  };
+
+  const openServiceDetail = (srv) => {
+    setSelectedServiceDetail(srv);
+    if (!srv?.id) return;
+    api(`/api/v1/public/services/${srv.id}`)
+      .then((live) => {
+        if (live?.id) setSelectedServiceDetail((prev) => (prev && prev.id === srv.id ? { ...prev, ...live } : prev));
+      })
+      .catch(() => {});
+  };
 
   // Send deduplicated search analytics event to backend
   useEffect(() => {
@@ -265,17 +291,19 @@ export default function App() {
 
   const handleCancelBooking = async (bk) => {
     try {
-      await api(`/api/v1/bookings/${bk.bookingId}`, {
+      const res = await api(`/api/v1/bookings/${bk.bookingId}/cancel`, {
         method: 'PATCH',
         body: JSON.stringify({
-          bookingStatus: 'Cancelled',
-          paymentStatus: bk.paymentStatus === 'Collected' ? 'Refunded' : bk.paymentStatus,
           actor: user?.name || bk.customerName,
           role: 'Customer',
           reason: 'Cancelled by customer via RPM Booking Website',
         }),
       });
-      showToast(`Booking ${bk.bookingId} cancelled.`);
+      showToast(
+        res?.refundAmount > 0
+          ? `Booking ${bk.bookingId} cancelled. Refund ₹${Number(res.refundAmount).toLocaleString('en-IN')} initiated.`
+          : `Booking ${bk.bookingId} cancelled under policy.`
+      );
       loadAllFromBackend();
     } catch (err) {
       showToast(err.message);
@@ -594,7 +622,7 @@ export default function App() {
                         </div>
                       </div>
                       <div className="flex gap-2">
-                        <button onClick={() => setSelectedExpert(exp)} className="flex-1 rounded-xl border border-[#DDCDAF] py-2 text-xs font-bold text-[#14120E] hover:bg-[#F5EEE2] cursor-pointer">
+                        <button onClick={() => openExpertProfile(exp)} className="flex-1 rounded-xl border border-[#DDCDAF] py-2 text-xs font-bold text-[#14120E] hover:bg-[#F5EEE2] cursor-pointer">
                           View Profile
                         </button>
                         <button onClick={() => toggleCompare(exp.id)} className={`rounded-xl px-3 py-2 text-xs font-bold cursor-pointer ${isComp ? 'bg-[#14120E] text-[#BA9F71]' : 'border border-[#DDCDAF] bg-[#F5EEE2] text-[#14120E]'}`}>
@@ -626,7 +654,7 @@ export default function App() {
                       <div className="mt-2 text-[11px] font-semibold text-[#80632F]">{srv.providerName} • {srv.durationMins} mins • {(srv.deliveryModes || []).join(' / ')}</div>
                     </div>
                     <div className="flex gap-2">
-                      <button onClick={() => setSelectedServiceDetail(srv)} className="flex-1 rounded-xl border border-[#DDCDAF] py-2 text-xs font-bold text-[#14120E] cursor-pointer">Details</button>
+                      <button onClick={() => openServiceDetail(srv)} className="flex-1 rounded-xl border border-[#DDCDAF] py-2 text-xs font-bold text-[#14120E] cursor-pointer">Details</button>
                       <button onClick={() => setCheckoutService(srv)} className="flex-1 rounded-xl bg-[#BA9F71] py-2 text-xs font-extrabold text-[#14120E] cursor-pointer">Book Now</button>
                     </div>
                   </div>
@@ -790,7 +818,7 @@ export default function App() {
                       {compareData.map((e) => (
                         <td key={e.id} className="p-3">
                           <div className="flex gap-2">
-                            <button onClick={() => setSelectedExpert(experts.find((x) => x.id === e.id) || e)} className="rounded-lg border border-[#DDCDAF] px-2.5 py-1.5 font-bold text-[#14120E] cursor-pointer">Profile</button>
+                            <button onClick={() => openExpertProfile(experts.find((x) => x.id === e.id) || e)} className="rounded-lg border border-[#DDCDAF] px-2.5 py-1.5 font-bold text-[#14120E] cursor-pointer">Profile</button>
                             <button onClick={() => { const s = services.find((x) => x.providerId === e.id); if (s) setCheckoutService(s); }} className="rounded-lg bg-[#BA9F71] px-3 py-1.5 font-extrabold text-[#14120E] cursor-pointer">Book Now</button>
                           </div>
                         </td>
@@ -868,7 +896,7 @@ export default function App() {
                   <div key={e.id} className="rpm-card p-4 flex items-center justify-between text-xs">
                     <div><div className="font-bold text-[#14120E]">{e.name}</div><div className="text-slate-500">{e.title}</div></div>
                     <div className="flex gap-2">
-                      <button onClick={() => setSelectedExpert(e)} className="rounded-lg bg-[#BA9F71] px-3 py-1.5 font-extrabold text-[#14120E] cursor-pointer">Profile</button>
+                      <button onClick={() => openExpertProfile(e)} className="rounded-lg bg-[#BA9F71] px-3 py-1.5 font-extrabold text-[#14120E] cursor-pointer">Profile</button>
                       <button onClick={() => toggleSaveExpert(e.id)} className="rounded-lg border border-rose-200 px-2.5 py-1.5 font-bold text-rose-700 cursor-pointer">Remove</button>
                     </div>
                   </div>

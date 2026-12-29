@@ -36,7 +36,7 @@ export function BookingCheckoutModal({ service, user, locality, onClose, onCreat
     setBookingModel(service.bookingModels?.[0] || 'Scheduled Appointment');
     setDeliveryMode(service.deliveryModes?.[0] || 'Online');
     setSelectedTime('');
-    api(`/api/v1/providers/${service.providerId}/slots`)
+    api(`/api/v1/providers/${service.providerId}/slots?serviceId=${encodeURIComponent(service.id)}&durationMins=${service.durationMins || 45}`)
       .then((res) => {
         setSlotsData(res);
         const firstOpen = res.dates?.find((d) => !d.blocked) || res.dates?.[0];
@@ -85,6 +85,7 @@ export function BookingCheckoutModal({ service, user, locality, onClose, onCreat
           date: isQuote ? (selectedDate || '12 Dec 2026') : selectedDate,
           time: isQuote ? 'TBD' : selectedTime,
           durationMins: service.durationMins || 45,
+          timezone: slotsData?.timezone || 'Asia/Kolkata',
           locationOrMeeting: deliveryMode === 'Online' ? 'Secure RPM Video Room' : deliveryMode === 'At Customer Location' ? address.trim() : `${locality}, Chennai (Expert Office)`,
           instructions: instructions.trim(),
           totalAmount: isQuote ? basePrice : totalPayable,
@@ -250,7 +251,7 @@ export function RescheduleModal({ booking, user, onClose, onRescheduled }) {
     setError('');
     setConfirmStep(false);
     setSelectedTime('');
-    api(`/api/v1/providers/${booking.providerId}/slots`)
+    api(`/api/v1/providers/${booking.providerId}/slots?serviceId=${encodeURIComponent(booking.serviceId || '')}&durationMins=${booking.durationMins || 45}`)
       .then((res) => {
         setSlotsData(res);
         const firstOpen = res.dates?.find((d) => !d.blocked) || res.dates?.[0];

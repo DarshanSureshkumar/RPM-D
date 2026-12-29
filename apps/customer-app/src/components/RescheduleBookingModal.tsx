@@ -43,7 +43,7 @@ export function RescheduleBookingModal({ booking, customerName, onClose, onResch
     setReason('');
     setSelectedTime('');
 
-    getExpertSlotsApi(booking.expertId)
+    getExpertSlotsApi(booking.expertId, booking.serviceId, booking.durationMins)
       .then((res) => {
         if (!active) return;
         setDates(res.dates || []);
