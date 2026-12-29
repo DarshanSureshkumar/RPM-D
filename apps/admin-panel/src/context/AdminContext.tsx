@@ -530,6 +530,9 @@ export function AdminProvider({ children }: { children: React.ReactNode }) {
                   documentsSubmitted: Array.isArray(rp.documentsSubmitted)
                     ? (rp.documentsSubmitted as string[])
                     : existing.documentsSubmitted,
+                  verificationHistory: Array.isArray(rp.verificationHistory)
+                    ? (rp.verificationHistory as Provider['verificationHistory'])
+                    : existing.verificationHistory,
                 });
               } else {
                 byId.set(id, {

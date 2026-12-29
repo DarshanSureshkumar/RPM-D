@@ -16,27 +16,38 @@ import {
   StatusBar,
   BackHandler,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 import {
+  AlertTriangle,
   Bell,
   Calendar,
   CalendarDays,
+  Camera,
   CheckCircle2,
   ChevronRight,
   ClipboardList,
   Clock,
+  FileText,
   Globe,
+  GraduationCap,
   Hand,
   Home,
   Hourglass,
+  Image as ImageIcon,
   Mail,
   MapPin,
   Phone,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   Star,
   Target,
+  Trash2,
+  Upload,
   User,
   Video,
   Wallet,
@@ -120,6 +131,56 @@ const BOOKING_MODELS = ['Scheduled Appointment', 'Instant Request', 'Quotation R
 const DELIVERY_MODES = ['Online', 'At Provider Location', 'At Customer Location'];
 const PRICING_MODELS = ['Fixed', 'Hourly', 'Per-Session', 'Package', 'Custom Quotation'];
 
+async function readLocalUriAsDataUrl(uri: string, mime = 'application/pdf'): Promise<string | null> {
+  try {
+    const base64 = await FileSystem.readAsStringAsync(uri, { encoding: 'base64' });
+    if (base64 && base64.length > 0) {
+      return `data:${mime};base64,${base64}`;
+    }
+  } catch {
+    // Fallback below
+  }
+  try {
+    const response = await fetch(uri);
+    const blob = await response.blob();
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const res = typeof reader.result === 'string' ? reader.result : '';
+        if (res.startsWith('data:application/octet-stream') && mime) {
+          resolve(res.replace('data:application/octet-stream', `data:${mime}`));
+        } else {
+          resolve(res);
+        }
+      };
+      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
+function inferMimeType(fileName?: string, reportedMime?: string): string {
+  if (reportedMime && reportedMime !== 'application/octet-stream') return reportedMime;
+  const lower = (fileName || '').toLowerCase();
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  return 'application/pdf';
+}
+
+interface PendingDocUpdate {
+  id: string;
+  replaceDocId?: string;
+  label: string;
+  fileName: string;
+  mimeType: string;
+  kind: 'photo' | 'document';
+  previewUrl: string;
+}
+
 interface Props {
   session: ExpertSession;
   onLogout: () => void;
@@ -198,6 +259,19 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
 
   // Support ticket & live About RPM info
   const [tktSubject, setTktSubject] = useState('');
+
+  // Document editing & re-verification state
+  const [pendingDocUpdates, setPendingDocUpdates] = useState<PendingDocUpdate[]>([]);
+  const [newDocLabel, setNewDocLabel] = useState('');
+  const [docChangeNote, setDocChangeNote] = useState('');
+  const [docSubmitting, setDocSubmitting] = useState(false);
+  const [eduEditing, setEduEditing] = useState(false);
+  const [eduDraft, setEduDraft] = useState({
+    degree: '',
+    institution: '',
+    graduationYear: '',
+    registrationNo: '',
+  });
   const [aboutInfo, setAboutInfo] = useState({
     companyName: 'RPM Services Technologies Pvt. Ltd.',
     tagline: 'Connecting people with expertise',
@@ -675,13 +749,546 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
         {subScreen === 'verification' && me && (
           <>
             <Text style={styles.sectionTitle}>Verification & Documents</Text>
+
+            {/* Current Verification Status & Re-Verification Notice */}
             <View style={styles.card}>
-              <Text style={styles.badge}>Verification: {me.verificationStatus}</Text>
-              <Text style={[styles.cardTitle, { marginTop: 8 }]}>{me.name}</Text>
-              <Text style={styles.meta}>{me.qualifications}</Text>
-              <Text style={styles.meta}>Submitted Docs (Private): {(me.documentsSubmitted || []).join(', ')}</Text>
+              <View style={styles.rowBetween}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <ShieldCheck size={16} color={me.verificationStatus === 'Approved' ? COLORS.brandForest : '#B45309'} />
+                  <Text style={styles.cardTitle}>{me.name}</Text>
+                </View>
+                <View
+                  style={[
+                    styles.statusPill,
+                    {
+                      backgroundColor:
+                        me.verificationStatus === 'Approved'
+                          ? '#ECFDF5'
+                          : me.verificationStatus === 'Pending' || me.verificationStatus === 'Under Review'
+                            ? '#FEF3C7'
+                            : '#FEF2F2',
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      fontSize: 10,
+                      fontWeight: '800',
+                      color:
+                        me.verificationStatus === 'Approved'
+                          ? '#047857'
+                          : me.verificationStatus === 'Pending' || me.verificationStatus === 'Under Review'
+                            ? '#B45309'
+                            : '#B91C1C',
+                    }}
+                  >
+                    {me.verificationStatus}
+                  </Text>
+                </View>
+              </View>
               <Text style={styles.meta}>Account Status: {me.accountStatus}</Text>
+              {Boolean(me.correctionNote) && (
+                <View style={[styles.warnBox, { marginTop: 10, marginBottom: 0 }]}>
+                  <Text style={styles.warnTitle}>Admin Note</Text>
+                  <Text style={styles.warnText}>{me.correctionNote}</Text>
+                </View>
+              )}
+              <View style={styles.docInfoBanner}>
+                <AlertTriangle size={14} color="#92400E" style={{ marginTop: 1 }} />
+                <Text style={styles.docInfoBannerText}>
+                  You can update or replace your documents anytime. Submitting changes will send your profile back to Admin for re-verification and pause active listings until re-approved.
+                </Text>
+              </View>
             </View>
+
+            {/* Live Verification Photo */}
+            <View style={styles.card}>
+              <View style={styles.rowBetween}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Camera size={15} color={COLORS.brandForest} />
+                  <Text style={styles.cardTitle}>Live Verification Photo</Text>
+                </View>
+                {pendingDocUpdates.some((d) => d.kind === 'photo') && (
+                  <Text style={styles.docStagedBadge}>New photo ready</Text>
+                )}
+              </View>
+              <Text style={styles.meta}>
+                {pendingDocUpdates.find((d) => d.kind === 'photo')?.fileName ||
+                  (me.verificationDocuments || []).find((d: any) => d.kind === 'photo')?.fileName ||
+                  'Verification photo on file'}
+              </Text>
+              <View style={styles.btnRow}>
+                <TouchableOpacity
+                  style={styles.outlineBtn}
+                  onPress={async () => {
+                    try {
+                      const perm = await ImagePicker.requestCameraPermissionsAsync();
+                      if (!perm.granted) {
+                        Alert.alert('Camera Permission', 'Please allow camera access to take a live photo.');
+                        return;
+                      }
+                      const res = await ImagePicker.launchCameraAsync({
+                        mediaTypes: ['images'],
+                        allowsEditing: true,
+                        aspect: [1, 1],
+                        quality: 0.65,
+                        base64: true,
+                      });
+                      if (res.canceled || !res.assets?.[0]) return;
+                      const asset = res.assets[0];
+                      const mime = inferMimeType(asset.fileName || 'live_photo.jpg', asset.mimeType || 'image/jpeg');
+                      const dataUrl = asset.base64
+                        ? `data:${mime};base64,${asset.base64}`
+                        : await readLocalUriAsDataUrl(asset.uri, mime);
+                      if (!dataUrl) {
+                        Alert.alert('Read Failed', 'Could not read captured photo.');
+                        return;
+                      }
+                      const existingPhoto = (me.verificationDocuments || []).find((d: any) => d.kind === 'photo');
+                      setPendingDocUpdates((prev) => [
+                        ...prev.filter((x) => x.kind !== 'photo'),
+                        {
+                          id: `photo-${Date.now()}`,
+                          replaceDocId: existingPhoto?.id,
+                          label: 'Live Verification Photo',
+                          fileName: asset.fileName || `live_photo_${Date.now()}.jpg`,
+                          mimeType: mime,
+                          kind: 'photo',
+                          previewUrl: dataUrl,
+                        },
+                      ]);
+                    } catch (e: any) {
+                      Alert.alert('Camera Error', e?.message || 'Unable to capture photo.');
+                    }
+                  }}
+                >
+                  <Text style={styles.outlineBtnText}>Take Photo</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.outlineBtn}
+                  onPress={async () => {
+                    try {
+                      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+                      if (!perm.granted) {
+                        Alert.alert('Gallery Permission', 'Please allow gallery access to select a photo.');
+                        return;
+                      }
+                      const res = await ImagePicker.launchImageLibraryAsync({
+                        mediaTypes: ['images'],
+                        allowsEditing: true,
+                        aspect: [1, 1],
+                        quality: 0.65,
+                        base64: true,
+                      });
+                      if (res.canceled || !res.assets?.[0]) return;
+                      const asset = res.assets[0];
+                      const mime = inferMimeType(asset.fileName || 'profile_photo.jpg', asset.mimeType || 'image/jpeg');
+                      const dataUrl = asset.base64
+                        ? `data:${mime};base64,${asset.base64}`
+                        : await readLocalUriAsDataUrl(asset.uri, mime);
+                      if (!dataUrl) {
+                        Alert.alert('Read Failed', 'Could not read selected photo.');
+                        return;
+                      }
+                      const existingPhoto = (me.verificationDocuments || []).find((d: any) => d.kind === 'photo');
+                      setPendingDocUpdates((prev) => [
+                        ...prev.filter((x) => x.kind !== 'photo'),
+                        {
+                          id: `photo-${Date.now()}`,
+                          replaceDocId: existingPhoto?.id,
+                          label: 'Live Verification Photo',
+                          fileName: asset.fileName || `profile_photo_${Date.now()}.jpg`,
+                          mimeType: mime,
+                          kind: 'photo',
+                          previewUrl: dataUrl,
+                        },
+                      ]);
+                    } catch (e: any) {
+                      Alert.alert('Gallery Error', e?.message || 'Unable to select photo.');
+                    }
+                  }}
+                >
+                  <Text style={styles.outlineBtnText}>Choose Photo</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Submitted Verification Documents (Replaceable) */}
+            <View style={styles.card}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                <FileText size={15} color={COLORS.brandForest} />
+                <Text style={styles.cardTitle}>Submitted Documents (Private)</Text>
+              </View>
+              <Text style={styles.meta}>Tap Replace to upload an updated PDF or scanned image for any document.</Text>
+
+              {((me.verificationDocuments || []).filter((d: any) => d.kind !== 'photo')).length === 0 ? (
+                <Text style={[styles.meta, { marginTop: 8 }]}>
+                  {(me.documentsSubmitted || []).length > 0
+                    ? `On file: ${(me.documentsSubmitted || []).join(', ')}`
+                    : 'No documents uploaded yet. Add one below.'}
+                </Text>
+              ) : (
+                (me.verificationDocuments || [])
+                  .filter((d: any) => d.kind !== 'photo')
+                  .map((doc: any) => {
+                    const staged = pendingDocUpdates.find((u) => u.replaceDocId === doc.id);
+                    return (
+                      <View key={doc.id} style={styles.docRowCard}>
+                        <View style={styles.rowBetween}>
+                          <Text style={[styles.cardTitle, { fontSize: 13, flex: 1 }]} numberOfLines={1}>
+                            {doc.label || 'Verification Document'}
+                          </Text>
+                          {staged && <Text style={styles.docStagedBadge}>Updated</Text>}
+                        </View>
+                        <Text style={styles.meta} numberOfLines={1}>
+                          Current: {doc.fileName} {doc.uploadedAt ? `• ${doc.uploadedAt}` : ''}
+                        </Text>
+                        {staged && (
+                          <Text style={[styles.meta, { color: COLORS.brandForest, fontWeight: '700' }]} numberOfLines={1}>
+                            New file: {staged.fileName}
+                          </Text>
+                        )}
+                        <View style={[styles.btnRow, { marginTop: 8 }]}>
+                          <TouchableOpacity
+                            style={styles.docActionBtn}
+                            onPress={async () => {
+                              try {
+                                const res = await DocumentPicker.getDocumentAsync({
+                                  type: ['application/pdf', 'image/*'],
+                                  copyToCacheDirectory: true,
+                                });
+                                if (res.canceled || !res.assets?.[0]) return;
+                                const file = res.assets[0];
+                                const mime = inferMimeType(file.name, file.mimeType);
+                                const dataUrl = await readLocalUriAsDataUrl(file.uri, mime);
+                                if (!dataUrl) {
+                                  Alert.alert('Read Failed', 'Could not read the selected file.');
+                                  return;
+                                }
+                                setPendingDocUpdates((prev) => [
+                                  ...prev.filter((u) => u.replaceDocId !== doc.id),
+                                  {
+                                    id: `${doc.id}-v${Date.now()}`,
+                                    replaceDocId: doc.id,
+                                    label: doc.label || 'Verification Document',
+                                    fileName: file.name || 'updated_document.pdf',
+                                    mimeType: mime,
+                                    kind: 'document',
+                                    previewUrl: dataUrl,
+                                  },
+                                ]);
+                              } catch (e: any) {
+                                Alert.alert('Upload Error', e?.message || 'Could not pick document.');
+                              }
+                            }}
+                          >
+                            <Upload size={13} color={COLORS.brandDark} />
+                            <Text style={styles.docActionBtnText}>Replace PDF / File</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.docActionBtn}
+                            onPress={async () => {
+                              try {
+                                const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+                                if (!perm.granted) {
+                                  Alert.alert('Permission Needed', 'Please allow photo library access.');
+                                  return;
+                                }
+                                const res = await ImagePicker.launchImageLibraryAsync({
+                                  mediaTypes: ['images'],
+                                  quality: 0.7,
+                                  base64: true,
+                                });
+                                if (res.canceled || !res.assets?.[0]) return;
+                                const asset = res.assets[0];
+                                const mime = inferMimeType(asset.fileName || 'doc_scan.jpg', asset.mimeType || 'image/jpeg');
+                                const dataUrl = asset.base64
+                                  ? `data:${mime};base64,${asset.base64}`
+                                  : await readLocalUriAsDataUrl(asset.uri, mime);
+                                if (!dataUrl) {
+                                  Alert.alert('Read Failed', 'Could not read image scan.');
+                                  return;
+                                }
+                                setPendingDocUpdates((prev) => [
+                                  ...prev.filter((u) => u.replaceDocId !== doc.id),
+                                  {
+                                    id: `${doc.id}-v${Date.now()}`,
+                                    replaceDocId: doc.id,
+                                    label: doc.label || 'Verification Document',
+                                    fileName: asset.fileName || `scan_${Date.now()}.jpg`,
+                                    mimeType: mime,
+                                    kind: 'document',
+                                    previewUrl: dataUrl,
+                                  },
+                                ]);
+                              } catch (e: any) {
+                                Alert.alert('Image Error', e?.message || 'Could not pick image.');
+                              }
+                            }}
+                          >
+                            <ImageIcon size={13} color={COLORS.brandDark} />
+                            <Text style={styles.docActionBtnText}>Scan Image</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    );
+                  })
+              )}
+
+              {/* Newly Added Documents staged for upload */}
+              {pendingDocUpdates
+                .filter((u) => u.kind === 'document' && !u.replaceDocId)
+                .map((added) => (
+                  <View key={added.id} style={[styles.docRowCard, { borderColor: COLORS.brandPrimary, backgroundColor: '#F5FCE6' }]}>
+                    <View style={styles.rowBetween}>
+                      <Text style={[styles.cardTitle, { fontSize: 13, flex: 1 }]} numberOfLines={1}>
+                        {added.label}
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => setPendingDocUpdates((prev) => prev.filter((x) => x.id !== added.id))}
+                        style={{ padding: 4 }}
+                      >
+                        <Trash2 size={14} color="#B91C1C" />
+                      </TouchableOpacity>
+                    </View>
+                    <Text style={[styles.meta, { color: COLORS.brandForest, fontWeight: '700' }]} numberOfLines={1}>
+                      New Document: {added.fileName}
+                    </Text>
+                  </View>
+                ))}
+
+              {/* Add Additional Document */}
+              <View style={{ marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: COLORS.border }}>
+                <Text style={[styles.label, { marginTop: 0 }]}>Add Another Document</Text>
+                <TextInput
+                  value={newDocLabel}
+                  onChangeText={setNewDocLabel}
+                  placeholder="Document name (e.g., Renewed Bar License / GST Cert)"
+                  placeholderTextColor={COLORS.textMuted}
+                  style={styles.input}
+                />
+                <TouchableOpacity
+                  style={[styles.outlineBtn, { marginTop: 8, flexDirection: 'row', justifyContent: 'center', gap: 6 }]}
+                  onPress={async () => {
+                    try {
+                      const res = await DocumentPicker.getDocumentAsync({
+                        type: ['application/pdf', 'image/*'],
+                        copyToCacheDirectory: true,
+                      });
+                      if (res.canceled || !res.assets?.[0]) return;
+                      const file = res.assets[0];
+                      const mime = inferMimeType(file.name, file.mimeType);
+                      const dataUrl = await readLocalUriAsDataUrl(file.uri, mime);
+                      if (!dataUrl) {
+                        Alert.alert('Read Failed', 'Could not read the selected file.');
+                        return;
+                      }
+                      const label = newDocLabel.trim() || 'Additional Verification Document';
+                      setPendingDocUpdates((prev) => [
+                        ...prev,
+                        {
+                          id: `doc-new-${Date.now()}`,
+                          label,
+                          fileName: file.name || 'additional_document.pdf',
+                          mimeType: mime,
+                          kind: 'document',
+                          previewUrl: dataUrl,
+                        },
+                      ]);
+                      setNewDocLabel('');
+                    } catch (e: any) {
+                      Alert.alert('Upload Error', e?.message || 'Could not pick document.');
+                    }
+                  }}
+                >
+                  <Plus size={14} color={COLORS.brandDark} />
+                  <Text style={styles.outlineBtnText}>Attach New PDF / Image</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Educational Qualification */}
+            <View style={styles.card}>
+              <View style={styles.rowBetween}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <GraduationCap size={15} color={COLORS.brandForest} />
+                  <Text style={styles.cardTitle}>Qualification Details</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => {
+                    if (!eduEditing) {
+                      setEduDraft({
+                        degree: me.educationalQualification?.degree || me.qualifications || '',
+                        institution: me.educationalQualification?.institution || '',
+                        graduationYear: me.educationalQualification?.graduationYear || '',
+                        registrationNo: me.educationalQualification?.registrationNo || '',
+                      });
+                    }
+                    setEduEditing(!eduEditing);
+                  }}
+                >
+                  <Text style={styles.link}>{eduEditing ? 'Cancel Edit' : 'Edit'}</Text>
+                </TouchableOpacity>
+              </View>
+              {!eduEditing ? (
+                <>
+                  <Text style={[styles.meta, { marginTop: 6, color: COLORS.textPrimary, fontWeight: '600' }]}>
+                    {me.educationalQualification?.degree || me.qualifications}
+                  </Text>
+                  {me.educationalQualification?.institution ? (
+                    <Text style={styles.meta}>
+                      {me.educationalQualification.institution}
+                      {me.educationalQualification.graduationYear ? ` • ${me.educationalQualification.graduationYear}` : ''}
+                      {me.educationalQualification.registrationNo ? ` • Reg: ${me.educationalQualification.registrationNo}` : ''}
+                    </Text>
+                  ) : null}
+                </>
+              ) : (
+                <View style={{ marginTop: 6 }}>
+                  <Text style={styles.label}>Degree / Qualification</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={eduDraft.degree}
+                    onChangeText={(v) => setEduDraft({ ...eduDraft, degree: v })}
+                    placeholder="e.g., LL.B (Hons), Chartered Accountant"
+                  />
+                  <Text style={styles.label}>Institution / University</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={eduDraft.institution}
+                    onChangeText={(v) => setEduDraft({ ...eduDraft, institution: v })}
+                    placeholder="e.g., Tamil Nadu Dr. Ambedkar Law University"
+                  />
+                  <View style={styles.rowGap}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.label}>Year</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={eduDraft.graduationYear}
+                        onChangeText={(v) => setEduDraft({ ...eduDraft, graduationYear: v })}
+                        placeholder="2016"
+                        keyboardType="numeric"
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.label}>Reg / License No.</Text>
+                      <TextInput
+                        style={styles.input}
+                        value={eduDraft.registrationNo}
+                        onChangeText={(v) => setEduDraft({ ...eduDraft, registrationNo: v })}
+                        placeholder="MS/1842/2016"
+                      />
+                    </View>
+                  </View>
+                </View>
+              )}
+            </View>
+
+            {/* Submit Updated Documents for Admin Re-Verification */}
+            {(pendingDocUpdates.length > 0 || eduEditing) && (
+              <View style={[styles.card, { borderColor: COLORS.brandForest, borderWidth: 1.5 }]}>
+                <Text style={styles.cardTitle}>
+                  Ready to Submit ({pendingDocUpdates.length} file update{pendingDocUpdates.length === 1 ? '' : 's'}
+                  {eduEditing ? ' + qualification' : ''})
+                </Text>
+                <Text style={styles.meta}>
+                  Submitting will reset your verification status to Pending so Admin can review and re-approve your updated credentials.
+                </Text>
+                <TextInput
+                  style={[styles.input, { marginTop: 10 }]}
+                  value={docChangeNote}
+                  onChangeText={setDocChangeNote}
+                  placeholder="Optional note for Admin (e.g., Renewed 2026 license)"
+                  placeholderTextColor={COLORS.textMuted}
+                />
+                <TouchableOpacity
+                  style={[styles.modalPrimaryBtn, { marginTop: 12, opacity: docSubmitting ? 0.6 : 1 }]}
+                  disabled={docSubmitting}
+                  onPress={() => {
+                    Alert.alert(
+                      'Submit for Admin Re-Verification?',
+                      'Your updated documents will be sent to Admin for review. Your profile and services will be temporarily paused until Admin re-approves them.',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                          text: 'Submit & Re-Verify',
+                          onPress: async () => {
+                            try {
+                              setDocSubmitting(true);
+                              const payload: Record<string, unknown> = {
+                                mode: 'merge',
+                                changeNote: docChangeNote.trim() || undefined,
+                              };
+                              if (pendingDocUpdates.length > 0) {
+                                payload.verificationDocuments = pendingDocUpdates;
+                              }
+                              if (eduEditing && eduDraft.degree.trim()) {
+                                payload.educationalQualification = {
+                                  degree: eduDraft.degree.trim(),
+                                  institution: eduDraft.institution.trim(),
+                                  graduationYear: eduDraft.graduationYear.trim(),
+                                  registrationNo: eduDraft.registrationNo.trim(),
+                                };
+                              }
+                              await apiRequest(`/api/v1/providers/${me.id}/documents`, {
+                                method: 'PATCH',
+                                body: JSON.stringify(payload),
+                              });
+                              setPendingDocUpdates([]);
+                              setDocChangeNote('');
+                              setEduEditing(false);
+                              await fetchState();
+                              Alert.alert(
+                                'Submitted for Re-Verification',
+                                'Your updated documents have been received. Admin will review and re-approve your account shortly.'
+                              );
+                            } catch (e: any) {
+                              Alert.alert('Submission Failed', e?.message || 'Could not submit updated documents.');
+                            } finally {
+                              setDocSubmitting(false);
+                            }
+                          },
+                        },
+                      ]
+                    );
+                  }}
+                >
+                  <Text style={styles.modalPrimaryBtnText}>
+                    {docSubmitting ? 'Uploading & Submitting...' : 'Submit for Admin Re-Verification'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => {
+                    setPendingDocUpdates([]);
+                    setDocChangeNote('');
+                    setEduEditing(false);
+                  }}
+                  style={{ marginTop: 10 }}
+                >
+                  <Text style={{ textAlign: 'center', color: COLORS.textMuted, fontSize: 12, fontWeight: '600' }}>
+                    Discard Unsaved Changes
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* Verification History */}
+            {Array.isArray(me.verificationHistory) && me.verificationHistory.length > 0 && (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Verification History</Text>
+                {me.verificationHistory.slice(0, 5).map((h: any) => (
+                  <View key={h.id} style={styles.docHistoryRow}>
+                    <View style={styles.rowBetween}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: COLORS.textPrimary }}>
+                        {h.fromStatus ? `${h.fromStatus} → ${h.decision}` : h.decision}
+                      </Text>
+                      <Text style={{ fontSize: 10, color: COLORS.textMuted }}>{h.date}</Text>
+                    </View>
+                    <Text style={styles.meta}>{h.reason}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
           </>
         )}
 
@@ -1186,27 +1793,110 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
         {!subScreen && activeTab === 'profile' && me && (
           <>
             <View style={styles.card}>
-              <Text style={styles.cardTitle}>{me.name}</Text>
-              <Text style={styles.meta}>{me.title} • {me.category}</Text>
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={styles.cardTitle}>{me.name}</Text>
+                  <Text style={styles.meta}>{me.title} • {me.category}</Text>
+                </View>
+                <View
+                  style={[
+                    styles.statusPill,
+                    {
+                      backgroundColor:
+                        me.verificationStatus === 'Approved'
+                          ? '#ECFDF5'
+                          : me.verificationStatus === 'Pending' || me.verificationStatus === 'Under Review'
+                            ? '#FEF3C7'
+                            : '#FEF2F2',
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      fontSize: 10,
+                      fontWeight: '800',
+                      color:
+                        me.verificationStatus === 'Approved'
+                          ? '#047857'
+                          : me.verificationStatus === 'Pending' || me.verificationStatus === 'Under Review'
+                            ? '#B45309'
+                            : '#B91C1C',
+                    }}
+                  >
+                    {me.verificationStatus}
+                  </Text>
+                </View>
+              </View>
               <Text style={styles.meta}>{me.qualifications}</Text>
               <Text style={styles.meta}>Localities: {(me.serviceableLocalities || []).join(', ')}</Text>
             </View>
-            {[
-              { label: 'Availability & Blocked Dates', target: 'availability' as SubScreen },
-              { label: 'Verification Status & Documents', target: 'verification' as SubScreen },
-              { label: 'Ratings & Customer Reviews', target: 'reviews' as SubScreen },
-              { label: 'Notifications', target: 'notifications' as SubScreen },
-              { label: 'Help & Support', target: 'support' as SubScreen },
-              { label: 'About RPM & Contact Us', target: 'about' as SubScreen },
-            ].map((row) => (
-              <TouchableOpacity key={row.label} style={styles.card} onPress={() => setSubScreen(row.target)}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.cardTitle}>{row.label}</Text>
-                  <Text style={styles.link}>Open →</Text>
+
+            {/* Section 1: Expert Account & Practice */}
+            <Text style={styles.profileSectionLabel}>MY ACCOUNT & PRACTICE</Text>
+            <View style={styles.profileGroupCard}>
+              {[
+                { label: 'Availability & Blocked Dates', sub: 'Working hours, slots & leave mode', target: 'availability' as SubScreen, Icon: CalendarDays },
+                { label: 'Verification Status & Documents', sub: 'View, replace or add KYC documents', target: 'verification' as SubScreen, Icon: ShieldCheck },
+                { label: 'Ratings & Customer Reviews', sub: 'Client feedback & star ratings', target: 'reviews' as SubScreen, Icon: Star },
+                { label: 'Notifications', sub: 'Booking alerts & admin updates', target: 'notifications' as SubScreen, Icon: Bell },
+                { label: 'Help & Support', sub: 'Raise or track support tickets', target: 'support' as SubScreen, Icon: ClipboardList },
+              ].map((row, idx, arr) => {
+                const RowIcon = row.Icon;
+                return (
+                  <TouchableOpacity
+                    key={row.label}
+                    style={[styles.profileMenuRow, idx < arr.length - 1 && styles.profileMenuRowBorder]}
+                    onPress={() => setSubScreen(row.target)}
+                  >
+                    <View style={styles.profileMenuIconWrap}>
+                      <RowIcon size={17} color={COLORS.brandForest} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.cardTitle}>{row.label}</Text>
+                      <Text style={styles.meta}>{row.sub}</Text>
+                    </View>
+                    <ChevronRight size={17} color={COLORS.textMuted} />
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* Clear Separation: About Company Section */}
+            <View style={styles.profileSectionDivider} />
+            <Text style={styles.profileSectionLabel}>ABOUT COMPANY</Text>
+            <View style={styles.profileCompanyCard}>
+              <View style={styles.rowBetween}>
+                <RpmLogo variant="light" size="sm" subtitle="EXPERTISE PORTAL" />
+                <Text style={styles.badge}>v1.0.0</Text>
+              </View>
+              <Text style={[styles.cardTitle, { marginTop: 10 }]}>{aboutInfo.companyName}</Text>
+              <Text style={[styles.meta, { lineHeight: 18, marginTop: 4 }]}>{aboutInfo.heroSummary}</Text>
+
+              <View style={styles.profileCompanyMetaBox}>
+                <View style={styles.inlineRow}>
+                  <Phone size={13} color={COLORS.brandForest} />
+                  <Text style={[styles.meta, { marginTop: 0, flex: 1 }]}>Helpline: {aboutInfo.helpline}</Text>
                 </View>
+                <View style={styles.inlineRow}>
+                  <Mail size={13} color={COLORS.brandForest} />
+                  <Text style={[styles.meta, { marginTop: 0, flex: 1 }]}>{aboutInfo.email}</Text>
+                </View>
+                <View style={styles.inlineRow}>
+                  <Clock size={13} color={COLORS.brandForest} />
+                  <Text style={[styles.meta, { marginTop: 0, flex: 1 }]}>{aboutInfo.supportHours}</Text>
+                </View>
+              </View>
+
+              <TouchableOpacity
+                style={styles.profileCompanyLinkBtn}
+                onPress={() => setSubScreen('about')}
+              >
+                <Text style={styles.profileCompanyLinkText}>View Full About & Contact Details</Text>
+                <ChevronRight size={15} color={COLORS.brandForest} />
               </TouchableOpacity>
-            ))}
-            <TouchableOpacity style={[styles.outlineBtn, { borderColor: COLORS.redText, marginTop: 10 }]} onPress={onLogout}>
+            </View>
+
+            <TouchableOpacity style={[styles.outlineBtn, { borderColor: COLORS.redText, marginTop: 14 }]} onPress={onLogout}>
               <Text style={[styles.outlineBtnText, { color: COLORS.redText }]}>Logout</Text>
             </TouchableOpacity>
           </>
@@ -1845,4 +2535,126 @@ const styles = StyleSheet.create({
   chartFill: { width: '100%', borderRadius: 99 },
   chartAmt: { fontSize: 9, fontWeight: '700', color: COLORS.textSecondary },
   chartDay: { fontSize: 10, fontWeight: '700', color: COLORS.brandDark },
+  docInfoBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  docInfoBannerText: { flex: 1, fontSize: 11, color: '#92400E', lineHeight: 16 },
+  docRowCard: {
+    marginTop: 10,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: COLORS.surfaceBg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  docStagedBadge: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: COLORS.brandForest,
+    backgroundColor: COLORS.brandPrimary,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 99,
+  },
+  docActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    borderRadius: 999,
+    paddingVertical: 8,
+  },
+  docActionBtnText: { fontSize: 11, fontWeight: '700', color: COLORS.brandDark },
+  docHistoryRow: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  profileSectionLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+    color: COLORS.textMuted,
+    marginTop: 10,
+    marginBottom: 8,
+    marginLeft: 4,
+  },
+  profileGroupCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: 'hidden',
+    ...SHADOW.card,
+  },
+  profileMenuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  profileMenuRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  profileMenuIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    backgroundColor: COLORS.mintLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileSectionDivider: {
+    height: 1,
+    backgroundColor: COLORS.border,
+    marginTop: 16,
+    marginBottom: 4,
+  },
+  profileCompanyCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 15,
+    ...SHADOW.card,
+  },
+  profileCompanyMetaBox: {
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceBg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 6,
+  },
+  profileCompanyLinkBtn: {
+    marginTop: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: COLORS.mintLight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  profileCompanyLinkText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.brandForest,
+  },
 });

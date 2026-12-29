@@ -2245,6 +2245,13 @@ const server = http.createServer(async (req, res) => {
         prov.verifiedAt = decidedAt;
         prov.correctionNote = '';
 
+        // Re-publish any previously approved services that were paused during re-verification
+        db.services.forEach((s) => {
+          if (s.providerId === prov.id && s.approvalStatus === 'Approved' && !s.published) {
+            s.published = true;
+          }
+        });
+
         // Auto-publish initial service offerings for each category & custom price set during expert registration
         if (Array.isArray(prov.selectedCategories) && prov.selectedCategories.length > 0) {
           prov.selectedCategories.forEach((sc, idx) => {
@@ -2422,17 +2429,24 @@ const server = http.createServer(async (req, res) => {
       const prov = db.providers.find((x) => x.id === targetProvId);
       if (!prov) return sendJson(res, 404, { error: 'Provider not found' });
 
+      const mergeMode = body.mode === 'merge' || Boolean(body.replaceDocId) || Array.isArray(body.removeDocIds);
       let validatedDocs = null;
       if (Array.isArray(body.verificationDocuments) && body.verificationDocuments.length > 0) {
         validatedDocs = [];
         for (const d of body.verificationDocuments) {
           try {
-            validatedDocs.push(validateAndStoreVerificationDoc(prov.id, d));
+            const stored = validateAndStoreVerificationDoc(prov.id, d);
+            validatedDocs.push({
+              ...stored,
+              _replaceDocId: d.replaceDocId || body.replaceDocId || null,
+            });
           } catch (valErr) {
             return sendJson(res, valErr.statusCode || 400, { error: valErr.message });
           }
         }
       }
+
+      let hasMaterialChange = false;
 
       if (body.educationalQualification) {
         prov.educationalQualification = body.educationalQualification;
@@ -2440,13 +2454,44 @@ const server = http.createServer(async (req, res) => {
         if (eq.degree) {
           prov.qualifications = `${eq.degree} (${eq.institution || 'Verified Institution'}${eq.graduationYear ? `, ${eq.graduationYear}` : ''})`;
         }
+        hasMaterialChange = true;
       }
 
       if (validatedDocs) {
-        prov.verificationDocuments = validatedDocs;
-        prov.documentsSubmitted = validatedDocs.map((d) => d.fileName);
-        const photoDoc = validatedDocs.find((d) => d.kind === 'photo');
+        if (mergeMode) {
+          let current = Array.isArray(prov.verificationDocuments) ? [...prov.verificationDocuments] : [];
+          for (const item of validatedDocs) {
+            const { _replaceDocId, ...cleanDoc } = item;
+            if (_replaceDocId) {
+              const idx = current.findIndex((x) => x.id === _replaceDocId);
+              if (idx >= 0) {
+                current[idx] = cleanDoc;
+              } else {
+                current.push(cleanDoc);
+              }
+            } else if (cleanDoc.kind === 'photo') {
+              const photoIdx = current.findIndex((x) => x.kind === 'photo');
+              if (photoIdx >= 0) current[photoIdx] = cleanDoc;
+              else current.unshift(cleanDoc);
+            } else {
+              const existingIdx = current.findIndex((x) => x.id === cleanDoc.id);
+              if (existingIdx >= 0) current[existingIdx] = cleanDoc;
+              else current.push(cleanDoc);
+            }
+          }
+          prov.verificationDocuments = current;
+        } else {
+          prov.verificationDocuments = validatedDocs.map(({ _replaceDocId, ...cleanDoc }) => cleanDoc);
+        }
+        prov.documentsSubmitted = prov.verificationDocuments
+          .filter((d) => d.kind !== 'photo')
+          .map((d) => d.fileName);
+        if (prov.documentsSubmitted.length === 0) {
+          prov.documentsSubmitted = prov.verificationDocuments.map((d) => d.fileName);
+        }
+        const photoDoc = prov.verificationDocuments.find((d) => d.kind === 'photo');
         if (photoDoc) prov.profilePhotoUrl = photoDoc.secureUrl;
+        hasMaterialChange = true;
       } else if (body.profilePhotoUrl && String(body.profilePhotoUrl).startsWith('data:')) {
         try {
           const photoStored = validateAndStoreVerificationDoc(prov.id, {
@@ -2461,20 +2506,78 @@ const server = http.createServer(async (req, res) => {
             photoStored,
             ...(prov.verificationDocuments || []).filter((d) => d.kind !== 'photo'),
           ];
+          hasMaterialChange = true;
         } catch (valErr) {
           return sendJson(res, valErr.statusCode || 400, { error: valErr.message });
         }
       }
 
+      if (Array.isArray(body.removeDocIds) && body.removeDocIds.length > 0 && Array.isArray(prov.verificationDocuments)) {
+        const remaining = prov.verificationDocuments.filter((d) => !body.removeDocIds.includes(d.id));
+        if (remaining.length > 0) {
+          prov.verificationDocuments = remaining;
+          prov.documentsSubmitted = remaining.filter((d) => d.kind !== 'photo').map((d) => d.fileName);
+          hasMaterialChange = true;
+        }
+      }
+
       ensureProviderDocs(prov);
+
+      const prevStatus = prov.verificationStatus || 'Pending';
+      const isExpertSelfUpdate = authUser.role === 'PROVIDER' && hasMaterialChange;
+      if (isExpertSelfUpdate) {
+        const nowIso = new Date().toISOString();
+        const changeNote = String(body.changeNote || '').trim();
+        prov.verificationStatus = 'Pending';
+        prov.correctionNote = '';
+        if (!Array.isArray(prov.verificationHistory)) prov.verificationHistory = [];
+        prov.verificationHistory.unshift({
+          id: `vh-${Date.now()}`,
+          date: nowIso.slice(0, 10),
+          timestamp: nowIso,
+          adminId: prov.id,
+          reviewer: `${prov.name} (Expert Document Update)`,
+          fromStatus: prevStatus,
+          decision: 'Pending',
+          reason: changeNote
+            ? `Expert updated documents (${changeNote}) — Admin re-verification required.`
+            : 'Expert updated verification documents — Admin re-verification required.',
+        });
+
+        // Pause published services until Admin re-verifies the updated documents
+        db.services.forEach((s) => {
+          if (s.providerId === prov.id && s.published) s.published = false;
+        });
+
+        db.notifications.unshift({
+          id: `ntf-${Date.now()}-adm-reverify`,
+          audience: 'admin',
+          providerId: prov.id,
+          title: `Document Re-Verification Required: ${prov.name}`,
+          message: `${prov.name} (${prov.code}) updated verification documents${changeNote ? `: ${changeNote}` : ''}. Status reset from ${prevStatus} to Pending for Admin review.`,
+          time: 'Just now',
+          read: false,
+        });
+
+        db.notifications.unshift({
+          id: `ntf-${Date.now()}-prv-reverify`,
+          audience: 'provider',
+          providerId: prov.id,
+          title: 'Documents Updated — Pending Admin Re-Verification',
+          message: 'Your updated verification documents have been submitted to Admin. Your profile and services will go live again once re-approved.',
+          time: 'Just now',
+          read: false,
+        });
+      }
+
       appendAudit(
         authUser.name || prov.name,
         authUser.role || 'Provider',
-        'Uploaded Verified Documents & Photo',
+        isExpertSelfUpdate ? 'Updated Verification Documents (Re-Verification Required)' : 'Uploaded Verified Documents & Photo',
         prov.code,
-        '-',
-        `${(prov.verificationDocuments || []).length} validated file(s)`,
-        prov.qualifications
+        prevStatus,
+        prov.verificationStatus,
+        `${(prov.verificationDocuments || []).length} validated file(s)${body.changeNote ? ` • ${String(body.changeNote).trim()}` : ''}`
       );
       saveDb();
       return sendJson(res, 200, prov);
