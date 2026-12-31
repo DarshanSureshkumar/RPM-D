@@ -26,6 +26,7 @@ export interface ExpertSession {
   providerId: string;
   name: string;
   email: string;
+  accessToken?: string;
   educationalQualification?: {
     degree: string;
     institution: string;
@@ -512,6 +513,7 @@ export function ExpertiseAuth({ onLogin }: Props) {
         providerId: authRes?.user?.providerId || 'prv-1',
         name: authRes?.user?.name || 'Verified Expert',
         email: email.trim(),
+        accessToken: authRes?.accessToken,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to sign in.';
@@ -800,13 +802,23 @@ export function ExpertiseAuth({ onLogin }: Props) {
         <RpmLogo variant="light" subtitle="EXPERTISE PORTAL" />
         <TouchableOpacity
           style={styles.demoBtn}
-          onPress={() =>
-            onLogin({
-              providerId: 'prv-1',
-              name: 'Adv. Ramesh Venkataraman',
-              email: 'ramesh.adv@experts.in',
-            })
-          }
+          disabled={syncing}
+          onPress={async () => {
+            setSyncing(true);
+            try {
+              const authRes = await loginExpertJwt({ email: 'ramesh.adv@experts.in', password: '123456' });
+              onLogin({
+                providerId: authRes?.user?.providerId || 'prv-1',
+                name: authRes?.user?.name || 'Adv. Ramesh Venkataraman',
+                email: 'ramesh.adv@experts.in',
+                accessToken: authRes?.accessToken,
+              });
+            } catch (err) {
+              Alert.alert('Demo Sign-In Failed', err instanceof Error ? err.message : 'Unable to connect to backend.');
+            } finally {
+              setSyncing(false);
+            }
+          }}
         >
           <Text style={styles.demoBtnText}>Demo Expert</Text>
         </TouchableOpacity>
@@ -866,13 +878,23 @@ export function ExpertiseAuth({ onLogin }: Props) {
           <View style={styles.quickRow}>
             <TouchableOpacity
               style={styles.quickLinkBtn}
-              onPress={() =>
-                onLogin({
-                  providerId: 'prv-3',
-                  name: 'Senthil Kumaravel',
-                  email: 'senthil.cloud@experts.in',
-                })
-              }
+              disabled={syncing}
+              onPress={async () => {
+                setSyncing(true);
+                try {
+                  const authRes = await loginExpertJwt({ email: 'senthil.cloud@experts.in', password: '123456' });
+                  onLogin({
+                    providerId: authRes?.user?.providerId || 'prv-3',
+                    name: authRes?.user?.name || 'Senthil Kumaravel',
+                    email: 'senthil.cloud@experts.in',
+                    accessToken: authRes?.accessToken,
+                  });
+                } catch (err) {
+                  Alert.alert('Sign-In Failed', err instanceof Error ? err.message : 'Unable to connect to backend.');
+                } finally {
+                  setSyncing(false);
+                }
+              }}
             >
               <Text style={styles.quickLinkText}>Preview Pending Expert</Text>
             </TouchableOpacity>

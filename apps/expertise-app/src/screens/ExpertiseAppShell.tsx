@@ -56,7 +56,7 @@ import {
   Zap,
 } from 'lucide-react-native';
 import { COLORS, SHADOW } from '../theme';
-import { apiRequest } from '../services/apiClient';
+import { apiRequest, getExpertJwt, loginExpertJwt, setExpertJwt } from '../services/apiClient';
 import { ExpertSession } from './ExpertiseAuth';
 import { RpmLogo } from '../components/RpmLogo';
 import { SlideToAccept } from '../components/SlideToAccept';
@@ -72,7 +72,7 @@ function getBookingStatusMeta(status: string) {
     case 'Awaiting Provider Response':
       return { label: 'Pending Reply', bg: '#FEF3C7', text: '#B45309', dot: '#F59E0B', accent: '#F59E0B' };
     case 'Requested':
-      return { label: 'New Request', bg: '#EFF6FF', text: '#1D4ED8', dot: '#3B82F6', accent: '#3B82F6' };
+      return { label: 'Pending Action', bg: '#EFF6FF', text: '#1D4ED8', dot: '#3B82F6', accent: '#3B82F6' };
     case 'In Progress':
       return { label: 'In Progress', bg: '#F0FDFA', text: '#0F766E', dot: '#14B8A6', accent: '#14B8A6' };
     case 'Completed':
@@ -392,7 +392,7 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
     const list = state.bookings.filter((b) => b.providerId === me.id);
     if (bkFilter === 'All') return list;
     if (bkFilter === 'Quotations') return list.filter((b) => b.bookingModel === 'Quotation Request');
-    if (bkFilter === 'New Requests') return list.filter((b) => ['Requested', 'Awaiting Provider Response'].includes(b.bookingStatus));
+    if (bkFilter === 'Pending Bookings') return list.filter((b) => ['Requested', 'Awaiting Provider Response'].includes(b.bookingStatus));
     if (bkFilter === 'Today') return list.filter((b) => b.isToday);
     return list.filter((b) => b.bookingStatus === bkFilter);
   }, [state, me, bkFilter]);
@@ -420,12 +420,32 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
 
   const toggleArr = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
 
+  const ensureExpertAuth = useCallback(async () => {
+    if (getExpertJwt()) return;
+    if (session.accessToken) {
+      setExpertJwt(session.accessToken);
+      return;
+    }
+    if (session.email) {
+      try {
+        await loginExpertJwt({ email: session.email, password: '123456' });
+      } catch {
+        // Non-demo account will require fresh sign-in if token was cleared
+      }
+    }
+  }, [session.accessToken, session.email]);
+
+  useEffect(() => {
+    void ensureExpertAuth();
+  }, [ensureExpertAuth]);
+
   const handleCreateService = async (isDraft: boolean) => {
     if (!newSrv.name.trim() || !me) {
       Alert.alert('Validation', 'Please enter a service name.');
       return;
     }
     try {
+      await ensureExpertAuth();
       await apiRequest('/api/v1/services', {
         method: 'POST',
         body: JSON.stringify({
@@ -441,7 +461,7 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
       await fetchState();
       Alert.alert(
         isDraft ? 'Saved as Draft' : 'Submitted for Admin Approval',
-        'Synced live with the shared backend & Admin Panel.'
+        'Your service has been sent to the Admin Panel for approval. Once approved, it will go live for customers.'
       );
     } catch (e: any) {
       Alert.alert('Error', e.message);
@@ -575,11 +595,19 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
               <Text style={styles.backText}>← Back</Text>
             </TouchableOpacity>
           ) : (
-            <>
+            <TouchableOpacity
+              style={styles.brandRow}
+              activeOpacity={0.75}
+              onPress={() => {
+                setSubScreen(null);
+                setActiveTab('profile');
+              }}
+              accessibilityLabel="Open Expert Profile"
+            >
               <View style={styles.headerAvatar}>
                 <Text style={styles.headerAvatarText}>{getInitials(me?.name || session.name)}</Text>
               </View>
-              <View>
+              <View style={{ flex: 1 }}>
                 <View style={styles.inlineRow}>
                   <MapPin size={11} color={COLORS.brandSecondary} />
                   <Text style={styles.headerSub}>
@@ -590,7 +618,7 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
                   {me?.name || 'RPM Expertise'}
                 </Text>
               </View>
-            </>
+            </TouchableOpacity>
           )}
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -1343,20 +1371,35 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
             </View>
 
             <View style={styles.kpiGrid}>
-              <View style={styles.kpiBox}>
+              <TouchableOpacity
+                style={styles.kpiBox}
+                activeOpacity={0.8}
+                onPress={() => {
+                  setBkFilter('Pending Bookings');
+                  setActiveTab('bookings');
+                }}
+              >
                 <View style={styles.kpiIconCircle}>
                   <Bell size={16} color={COLORS.brandDark} />
                 </View>
-                <Text style={styles.kpiVal}>{myBookings.filter((b) => ['Requested', 'Awaiting Provider Response'].includes(b.bookingStatus)).length}</Text>
-                <Text style={styles.kpiLbl}>New Requests</Text>
-              </View>
-              <View style={styles.kpiBox}>
+                <Text style={styles.kpiVal}>
+                  {(state?.bookings || []).filter(
+                    (b) => b.providerId === me.id && ['Requested', 'Awaiting Provider Response'].includes(b.bookingStatus)
+                  ).length}
+                </Text>
+                <Text style={styles.kpiLbl}>Pending Bookings</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.kpiBox}
+                activeOpacity={0.8}
+                onPress={() => setActiveTab('earnings')}
+              >
                 <View style={styles.kpiIconCircle}>
                   <Wallet size={16} color={COLORS.brandDark} />
                 </View>
                 <Text style={styles.kpiVal}>₹{(me.totalEarnings || 0).toLocaleString('en-IN')}</Text>
                 <Text style={styles.kpiLbl}>Net Earnings</Text>
-              </View>
+              </TouchableOpacity>
             </View>
 
             {/* Quick Actions (Soft-Lime Category Tile Style) */}
@@ -1505,7 +1548,7 @@ export function ExpertiseAppShell({ session, onLogout }: Props) {
         {!subScreen && activeTab === 'bookings' && (
           <>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-              {['All', 'New Requests', 'Quotations', 'Today', 'Confirmed', 'In Progress', 'Completed', 'Cancelled'].map((f) => (
+              {['All', 'Pending Bookings', 'Quotations', 'Today', 'Confirmed', 'In Progress', 'Completed', 'Cancelled'].map((f) => (
                 <TouchableOpacity key={f} onPress={() => setBkFilter(f)} style={[styles.chip, bkFilter === f && styles.chipActive]}>
                   <Text style={[styles.chipText, bkFilter === f && styles.chipTextActive]}>{f}</Text>
                 </TouchableOpacity>
